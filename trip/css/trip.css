@@ -1,0 +1,129 @@
+/* Trip planner screens. Mobile first (360–430px), tap targets >= 44px. */
+.app-header { display: flex; align-items: center; gap: 8px; }
+.app-header h1 { margin: 8px 0; }
+.demo-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warn);
+  color: var(--bg);
+  font-size: .75rem;
+  font-weight: 700;
+}
+h2 { font-size: 1.25rem; margin: 8px 0 12px; }
+.card h3 { margin: 4px 0; font-size: 1.0625rem; }
+p, h3, label { overflow-wrap: anywhere; }
+
+/* Controls */
+button, .map-link, .back, input, select {
+  min-height: 44px;
+  font: inherit;
+}
+button {
+  width: 100%;
+  padding: 10px 16px;
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--fg);
+}
+button.primary { border-color: var(--accent); background: var(--accent); color: var(--bg); font-weight: 600; }
+button:disabled { opacity: .6; }
+input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+}
+input[type="checkbox"] { display: inline-block; width: 24px; min-height: 24px; height: 24px; margin: 0; }
+.back { display: inline-flex; align-items: center; color: var(--accent); text-decoration: none; }
+
+/* Setup */
+.setup label { display: block; margin-bottom: 12px; font-weight: 600; }
+.setup label input { margin-top: 4px; font-weight: 400; }
+.rest { border: 0; margin: 0 0 8px; padding: 0; min-width: 0; }
+.rest .check { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; }
+.times { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
+.times[hidden] { display: none; }
+.times label { font-weight: 400; margin: 0; min-width: 0; }
+.error { color: var(--danger); margin: 0 0 12px; }
+
+/* Plan list */
+.plan-card .plan-head { display: flex; align-items: center; justify-content: space-between; }
+.plan-card h3 { color: var(--accent); }
+.day-line { margin-top: 6px; }
+.day-line .chain { color: var(--fg); font-weight: 600; }
+.plan-card .day-line p { margin: 0; }
+
+/* Badges, chips */
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.badge, .chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: .8125rem;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.chip { color: var(--accent); border: 1px solid var(--accent); }
+.badge.warn, .badge.near_close { color: var(--warn); }
+.badge.closes_during { color: var(--danger); }
+
+/* Plan detail */
+.day-title { margin: 16px 0 8px; font-size: 1rem; color: var(--muted); }
+.stop { margin-bottom: 8px; }
+.stop p { margin: 4px 0; }
+.card.stop p.muted { margin: 4px 0; }
+.stop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.note { color: var(--fg); }
+.map-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+.between { margin: 0; padding: 8px 16px; color: var(--muted); }
+.between.idle { font-style: italic; }
+.sticky-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+.state p { margin: 0 0 12px; }
+
+/* Toast, dialog */
+.toast {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  max-width: 608px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--fg);
+  color: var(--bg);
+  z-index: 10;
+}
+.dialog {
+  width: min(92vw, 400px);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--fg);
+}
+.dialog::backdrop { background: rgba(0, 0, 0, .5); }
+.dialog h2 { margin-top: 0; }
+.dialog .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }

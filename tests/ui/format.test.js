@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fmtTime, fmtHours, fmtMoney, warningBadge, mapHref, idleMinutes, dayChains } from '../../trip/js/ui/format.js';
+
+const at = (iso) => new Date(iso);
+// 2026-12-09 is a Wednesday (getDay() === 3).
+const WED = at('2026-12-09T10:00:00+07:00');
+
+test('fmtTime pads hours and minutes', () => {
+  assert.equal(fmtTime(at('2026-12-09T08:05:00+07:00')), '08:05');
+  assert.equal(fmtTime(at('2026-12-09T23:40:00+07:00')), '23:40');
+});
+
+test('fmtMoney uses k below a million and tr with a comma above', () => {
+  assert.equal(fmtMoney(120000), '120k');
+  assert.equal(fmtMoney(1500000), '1,5tr');
+  assert.equal(fmtMoney(2000000), '2tr');
+  assert.equal(fmtMoney(45500), '46k');
+  assert.equal(fmtMoney(0), '0k');
+});
+
+test('fmtHours: unknown, always, weekly intervals for the given day', () => {
+  assert.equal(fmtHours({ kind: 'unknown' }), 'Chưa rõ giờ');
+  assert.equal(fmtHours({ kind: 'always' }), 'Mở cả ngày');
+  const days = Array.from({ length: 7 }, () => []);
+  days[3] = [[450, 810], [960, 1320]];
+  assert.equal(fmtHours({ kind: 'weekly', days }, WED), '07:30–13:30 & 16:00–22:00');
+});
+
+test('fmtHours: overnight close wraps past midnight; closed day says so', () => {
+  const days = Array.from({ length: 7 }, () => [[840, 1620]]);
+  assert.equal(fmtHours({ kind: 'weekly', days }, WED), '14:00–03:00');
+  days[3] = [];
+  assert.equal(fmtHours({ kind: 'weekly', days }, WED), 'Nghỉ hôm nay');
+});
+
+test('warningBadge maps every planner warning code', () => {
+  assert.deepEqual(warningBadge('near_close'), { icon: '🟠', text: 'Sắp đóng' });
+  assert.deepEqual(warningBadge('closes_during'), { icon: '🔴', text: 'Đóng khi đang ở' });
+  assert.deepEqual(warningBadge('unknown_hours'), { icon: '⚪', text: 'Chưa rõ giờ' });
+  assert.deepEqual(warningBadge('unverified'), { icon: '⚪', text: 'Chưa chắc đúng quán' });
+  assert.deepEqual(warningBadge('no_coords'), { icon: '⚪', text: 'Không có vị trí' });
+});
+
+test('mapHref keeps http(s) sheet links and falls back to a search URL', () => {
+  const url = 'https://www.google.com/maps/place/x/@20.86,106.68,17z';
+  assert.equal(mapHref({ mapUrl: url, address: 'a' }), url);
+  const fallback = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('46/48 Lạch Tray, Hải Phòng');
+  assert.equal(mapHref({ mapUrl: null, address: '46/48 Lạch Tray' }), fallback);
+  assert.equal(mapHref({ mapUrl: 'javascript:alert(1)', address: '46/48 Lạch Tray' }), fallback);
+});
+
+test('idleMinutes = arrive - previous leave - travel, never negative', () => {
+  const prev = { leaveAt: at('2026-12-09T09:00:00+07:00') };
+  assert.equal(idleMinutes(prev, { arriveAt: at('2026-12-09T10:00:00+07:00'), travelMin: 15, waitMin: 0 }), 45);
+  assert.equal(idleMinutes(prev, { arriveAt: at('2026-12-09T09:10:00+07:00'), travelMin: 15, waitMin: 0 }), 0);
+});
+
+test('dayChains lists diversity labels and stop counts per trip day', () => {
+  const byId = new Map([
+    ['a', { diversityLabel: 'Bánh mì' }],
+    ['b', { diversityLabel: 'bánh cuốn' }],
+    ['c', { diversityLabel: 'Bánh đa' }],
+  ]);
+  const plan = { days: [{ index: 0, stops: [{ placeId: 'a' }, { placeId: 'b' }] }, { index: 2, stops: [{ placeId: 'c' }] }] };
+  assert.deepEqual(dayChains(plan, byId), [
+    { day: 1, chain: 'Bánh mì → bánh cuốn', count: 2 },
+    { day: 3, chain: 'Bánh đa', count: 1 },
+  ]);
+});

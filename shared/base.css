@@ -27,7 +27,6 @@ body {
   background: var(--bg);
   color: var(--fg);
   font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  overflow-x: hidden;
 }
 main { max-width: 640px; margin: 0 auto; padding: var(--gap); }
 h1 { font-size: 1.5rem; margin: var(--gap) 0 4px; }

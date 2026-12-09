@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CORS spike</title>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 1rem; max-width: 40rem; }
+  label { display: block; margin-top: .75rem; }
+  input { width: 100%; padding: .5rem; box-sizing: border-box; }
+  button { margin-top: 1rem; padding: .6rem 1.2rem; min-height: 44px; }
+  pre { background: #eee; padding: .5rem; white-space: pre-wrap; word-break: break-all; }
+  @media (prefers-color-scheme: dark) { body { background: #111; color: #eee; } pre { background: #222; } }
+</style>
+</head>
+<body>
+<h1>CORS spike</h1>
+<label>Web App /exec URL <input id="url" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
+<label>Token <input id="token" type="password" autocomplete="off"></label>
+<button id="run" type="button">Run 3 checks</button>
+<pre id="out"></pre>
+<script>
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += s + '\n'; };
+
+async function call(label, url, init) {
+  try {
+    const res = await fetch(url, init); // default redirect: follow
+    log(`${label}: HTTP ${res.status}\n${await res.text()}\n`);
+  } catch (err) {
+    log(`${label}: ERROR ${err && err.message}\n`);
+  }
+}
+
+function post(url, token) {
+  return call(`POST ping (token "${token === '__bad__' ? 'bad' : 'given'}")`, url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'system.ping', token, payload: {} }),
+  });
+}
+
+document.getElementById('run').addEventListener('click', async () => {
+  const url = document.getElementById('url').value.trim();
+  const token = document.getElementById('token').value;
+  out.textContent = '';
+  if (!url) { log('Enter the /exec URL first.'); return; }
+  await call('GET ping', `${url}?action=system.ping`);
+  await post(url, token);
+  await post(url, '__bad__');
+});
+</script>
+</body>
+</html>

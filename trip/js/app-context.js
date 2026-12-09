@@ -33,10 +33,10 @@ async function demoClient() {
 }
 
 /**
- * createAppContext({demo, fetch, storage, onDrop, apiUrl}) -> {places, trips, queue, demo, configured}.
+ * createAppContext({demo, fetch, storage, onDrop, onUnauthorized, apiUrl}) -> {places, trips, queue, demo, configured}.
  * configured is false only in real mode without an API URL.
  */
-export async function createAppContext({ demo, fetch, storage, onDrop = () => {}, apiUrl = API_URL }) {
+export async function createAppContext({ demo, fetch, storage, onDrop = () => {}, onUnauthorized = () => {}, apiUrl = API_URL }) {
   if (demo) {
     const store = prefixedStorage(storage, DEMO_PREFIX);
     const client = await demoClient();
@@ -49,7 +49,7 @@ export async function createAppContext({ demo, fetch, storage, onDrop = () => {}
     };
   }
   const client = createClient({ fetch, url: apiUrl, getToken });
-  const queue = createWriteQueue({ client, storage, onDrop });
+  const queue = createWriteQueue({ client, storage, onDrop, onUnauthorized });
   return {
     demo: false,
     configured: Boolean(apiUrl),

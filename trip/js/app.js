@@ -3,7 +3,7 @@ import { createAppContext } from './app-context.js';
 import { generatePlans } from './domain/planner.js';
 import { mulberry32 } from './domain/rng.js';
 import { ApiError } from './data/apps-script-client.js';
-import { getToken, setToken } from './data/token.js';
+import { getToken, setToken, ensureToken } from './data/token.js';
 import { el } from './ui/dom.js';
 import { showToast } from './ui/toast.js';
 import { askToken } from './ui/token-dialog.js';
@@ -32,6 +32,11 @@ const ctx = await createAppContext({
     const { text, reload } = dropNotice(error);
     showToast(text);
     if (reload && location.hash.startsWith('#/trip')) route();
+  },
+  // A queued write was refused: forget the token so the next on-trip write asks for it again.
+  onUnauthorized: () => {
+    setToken('');
+    showToast('Mã ghi không đúng, vui lòng nhập lại');
   },
 });
 if (demo) document.getElementById('demo-badge').hidden = false;
@@ -104,7 +109,10 @@ function route() {
   if (detail) {
     return renderPlanDetail(view, { planId: decodeURIComponent(detail[1]), loadPlans, trips: ctx.trips, rest: toPlanInput(loadSetup(storage)).rest, onApply: applyPlan, onRetry: route });
   }
-  if (hash === '#/trip') return renderTrip(view, { trips: ctx.trips, loadPlaces, onActiveChange: setTripActive });
+  if (hash === '#/trip') {
+    const confirmToken = () => ensureToken({ demo: ctx.demo, ask: askToken });
+    return renderTrip(view, { trips: ctx.trips, loadPlaces, onActiveChange: setTripActive, ensureToken: confirmToken });
+  }
   return renderSetup(view, { storage, onSubmit: () => { location.hash = '#/plans'; } });
 }
 

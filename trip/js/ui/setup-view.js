@@ -1,6 +1,7 @@
 // Screen [1] (spec 8): trip start/end and optional daily rest windows. State persists in trip.setup.v1.
 import { el } from './dom.js';
 import { safeStorage, readJson, writeJson } from '../data/safe-storage.js';
+import { MIN_TRIP_MIN } from '../domain/config.js';
 
 export const SETUP_KEY = 'trip.setup.v1';
 
@@ -43,6 +44,18 @@ export function toPlanInput(setup) {
     if (setup[key].on) rest[key] = { start: setup[key].start, end: setup[key].end };
   }
   return { startAt: parseLocalInput(setup.startAt), endAt: parseLocalInput(setup.endAt), rest };
+}
+
+/** Setup -> error message for the form, or null when it can be planned. */
+export function validateSetup(setup) {
+  const { startAt, endAt } = toPlanInput(setup);
+  if (!startAt || !endAt) return 'Hãy chọn thời gian bắt đầu và kết thúc';
+  if (endAt <= startAt) return 'Thời gian kết thúc phải sau thời gian bắt đầu';
+  if (endAt - startAt < MIN_TRIP_MIN * 60000) return 'Khoảng thời gian quá ngắn';
+  for (const key of ['lunch', 'night']) {
+    if (setup[key].on && (!setup[key].start || !setup[key].end)) return 'Hãy chọn giờ nghỉ';
+  }
+  return null;
 }
 
 function restFieldset(key, label, value) {
@@ -93,12 +106,8 @@ export function renderSetup(root, { storage, onSubmit }) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const next = read();
-    const { startAt, endAt } = toPlanInput(next);
-    if (!startAt || !endAt) return fail('Hãy chọn thời gian bắt đầu và kết thúc');
-    if (endAt <= startAt) return fail('Thời gian kết thúc phải sau thời gian bắt đầu');
-    for (const key of ['lunch', 'night']) {
-      if (next[key].on && (!next[key].start || !next[key].end)) return fail('Hãy chọn giờ nghỉ');
-    }
+    const problem = validateSetup(next);
+    if (problem) return fail(problem);
     next.seed = (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0; // new plans on every submit
     saveSetup(storage, next);
     onSubmit(next);

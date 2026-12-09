@@ -37,6 +37,12 @@ const ROWS = [
 
 // ---------- migrationPlan_ ----------
 
+test('migrationPlan_ treats the extra unverified note phrases as unverified, case-insensitively', () => {
+  const notes = ['Maps KHÔNG TÌM ĐƯỢC', 'Chưa xác minh địa chỉ', 'chưa Xác Nhận', 'Không có quán ở đây', 'Không Tìm Thấy'];
+  const plan = plain(L.migrationPlan_(REAL_HEADERS, notes.map((n, i) => realRow(String(i), n))));
+  assert.deepEqual(plan.statusUpdates, notes.map((_, row) => ({ row, value: 'unverified' })));
+});
+
 test('migrationPlan_ adds exactly the 3 missing columns on the real headers', () => {
   const plan = plain(L.migrationPlan_(REAL_HEADERS, ROWS));
   assert.deepEqual(plan.addHeaders, ['id', 'Ở lại (phút)', 'Trạng thái']);

@@ -192,3 +192,28 @@ test('local trips repository: create, start, complete, replace, finish', async (
   assert.equal((await repo.getActive()).trip, null);
   assert.ok(storage.getItem('trip.localTrip.v1'));
 });
+
+test('unauthorized keeps the item and calls onUnauthorized once per flush', async () => {
+  const client = scriptedClient([new ApiError('unauthorized'), new ApiError('unauthorized'), {}, {}]);
+  let calls = 0;
+  const q = createWriteQueue({ client, storage: memoryStorage(), onUnauthorized: () => calls++ });
+  for (const n of [1, 2]) await q.enqueue('a', { n });
+  await q.flush();
+  assert.equal(calls, 1);
+  assert.equal(q.size(), 2);
+  await q.flush();
+  assert.equal(calls, 2);
+  await q.flush();
+  assert.equal(calls, 2);
+  assert.equal(q.size(), 0);
+});
+
+test('other kept errors do not call onUnauthorized', async () => {
+  const client = scriptedClient([new NetworkError(), new ApiError('busy')]);
+  let calls = 0;
+  const q = createWriteQueue({ client, storage: memoryStorage(), onUnauthorized: () => calls++ });
+  await q.enqueue('a', {});
+  await q.flush();
+  await q.flush();
+  assert.equal(calls, 0);
+});

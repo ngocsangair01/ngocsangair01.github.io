@@ -194,3 +194,16 @@ test('shiftTail waits for a closed place to open (like the planner), then out of
   assert.equal(out[1].plannedArrive, '2026-12-10T14:00:00+07:00');
   assert.equal(out[1].plannedLeave, '2026-12-10T15:00:00+07:00');
 });
+
+test('R20. shiftTail treats an unknown-hours place as closed outside 07:00-22:00', () => {
+  const byId = new Map([['a', P('a')], ['b', { ...P('b'), hours: { kind: 'unknown', raw: '' } }]]);
+  const stops = [
+    stop(1, 'a', { plannedArrive: '2026-12-10T00:00:00+07:00', plannedLeave: '2026-12-10T01:00:00+07:00', actualDoneAt: '2026-12-10T01:00:00+07:00' }),
+    stop(2, 'b', { plannedArrive: '2026-12-10T03:00:00+07:00', plannedLeave: '2026-12-10T04:00:00+07:00' }),
+  ];
+  // 01:20 is outside the window -> wait until 07:00.
+  assert.equal(shiftTail(stops, byId, {})[1].plannedArrive, '2026-12-10T07:00:00+07:00');
+  const day = [stops[0], stop(2, 'b', { plannedArrive: '2026-12-10T10:00:00+07:00', plannedLeave: '2026-12-10T11:00:00+07:00' })];
+  day[0] = { ...day[0], actualDoneAt: '2026-12-10T10:00:00+07:00' };
+  assert.equal(shiftTail(day, byId, {})[1].plannedArrive, '2026-12-10T10:20:00+07:00');
+});

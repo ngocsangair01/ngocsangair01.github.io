@@ -2,7 +2,7 @@
 // and optimistic updates of the local {trip, stops, lastCostByPlace} copy (writes are queued in real mode).
 import { dayKeyOf, restEndAt, nextRestStart } from '../domain/rest-windows.js';
 import { travelMinutes } from '../domain/geo.js';
-import { isOpenAt, nextOpenAt } from '../domain/opening-hours.js';
+import { plannableOpenAt, plannableNextOpenAt } from '../domain/opening-hours.js';
 import { ApiError } from '../data/apps-script-client.js';
 import { isoVnOrString } from '../data/iso.js';
 
@@ -109,8 +109,8 @@ export function shiftTail(stops, placesById, rest) {
     } else {
       arrive = addMin(t, travelMinutes(coords(prev), coords(place)).minutes);
       arrive = restEndAt(rest, arrive) ?? arrive;
-      if (place?.hours && isOpenAt(place.hours, arrive) === false) {
-        arrive = nextOpenAt(place.hours, arrive) ?? arrive; // wait for opening, as the planner does
+      if (place?.hours && plannableOpenAt(place.hours, arrive) === false) {
+        arrive = plannableNextOpenAt(place.hours, arrive) ?? arrive; // wait for opening (R20 window too), as the planner does
         arrive = restEndAt(rest, arrive) ?? arrive;
       }
       const planned = new Date(s.plannedArrive);

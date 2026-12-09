@@ -1,4 +1,6 @@
 // Opening-hours parser. Uses local-time Date getters (app timezone is Asia/Ho_Chi_Minh).
+import { UNKNOWN_HOURS_FROM_MIN, UNKNOWN_HOURS_TO_MIN } from './config.js';
+
 const DAY_MIN = 1440;
 const DAY_CODES = { T2: 1, T3: 2, T4: 3, T5: 4, T6: 5, T7: 6, CN: 0 };
 const PREFIX_RE = /^(T[2-7]|CN)(?:\s*-\s*(T[2-7]|CN))?\s*:\s*/i;
@@ -128,4 +130,27 @@ export function nextOpenAt(hours, date) {
     }
   }
   return null;
+}
+
+const inUnknownWindow = (date) => {
+  const m = minuteOfDay(date);
+  return m >= UNKNOWN_HOURS_FROM_MIN && m <= UNKNOWN_HOURS_TO_MIN;
+};
+
+/**
+ * isOpenAt for planning (ruling R20): unknown hours stay null inside 07:00-22:00 and count as closed
+ * (false) outside it.
+ */
+export function plannableOpenAt(hours, date) {
+  const open = isOpenAt(hours, date);
+  if (open !== null) return open;
+  return inUnknownWindow(date) ? null : false;
+}
+
+/** nextOpenAt for planning: unknown hours "open" at the next 07:00 when outside the window. */
+export function plannableNextOpenAt(hours, date) {
+  if (hours.kind === 'always' || hours.kind === 'weekly') return nextOpenAt(hours, date);
+  if (inUnknownWindow(date)) return new Date(date.getTime());
+  const offset = minuteOfDay(date) < UNKNOWN_HOURS_FROM_MIN ? 0 : 1;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset, Math.floor(UNKNOWN_HOURS_FROM_MIN / 60), UNKNOWN_HOURS_FROM_MIN % 60);
 }

@@ -82,10 +82,26 @@ test('arriveAt = now + travel; no-coords place has the no_coords warning', () =>
 });
 
 test('near_close when closing within 30 minutes of arrival', () => {
-  const items = rank('f-01', { now: at(11, 21, 30) }); // f-01 itself excluded; f-09 closes 21:30
+  const items = rank('f-01', { now: at(11, 21) }); // f-01 itself excluded; f-09 closes 21:30
   const nem = items.find((r) => r.place.id === 'f-09');
   assert.ok(nem.warnings.includes('near_close'));
   assert.ok(!items.find((r) => r.place.id === 'f-07').warnings.includes('near_close'));
+});
+
+test('no near_close for a place that is already closed at arrival', () => {
+  const items = rank('f-01', { now: at(11, 21, 30) }); // f-09 closed at 21:30, f-04 (06:00-12:00) closed
+  for (const id of ['f-09', 'f-04']) {
+    const item = items.find((r) => r.place.id === id);
+    assert.equal(item.group, 'other_closed', id);
+    assert.ok(!item.warnings.includes('near_close'), id);
+  }
+});
+
+test('R20. an unknown-hours place counts as closed when arrival is outside 07:00-22:00', () => {
+  const g = (now) => rank('f-01', { now }).find((r) => r.place.id === 'f-06').group;
+  assert.equal(g(at(11, 23)), 'other_closed');
+  assert.equal(g(at(12, 3)), 'other_closed');
+  assert.equal(g(at(11, 10)), 'other_open');
 });
 
 test('sameCategoryPrompt text', () => {

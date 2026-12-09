@@ -8,13 +8,21 @@ export const fmtTime = (date) => `${pad(date.getHours())}:${pad(date.getMinutes(
 
 const fmtMinuteOfDay = (m) => `${pad(Math.floor((m % DAY_MIN) / 60))}:${pad(m % 60)}`;
 
-/** Hours -> 'Mở cả ngày' | 'Chưa rõ giờ' | the intervals of `date`'s weekday joined with ' & '. */
+const fmtInterval = ([open, close]) => `${fmtMinuteOfDay(open)}–${fmtMinuteOfDay(close)}`;
+
+/**
+ * Hours -> 'Mở cả ngày' | 'Chưa rõ giờ' | yesterday's overnight interval while `date` is still inside it
+ * | the intervals of `date`'s weekday joined with ' & '.
+ */
 export function fmtHours(hours, date = new Date()) {
   if (hours?.kind === 'always') return 'Mở cả ngày';
   if (hours?.kind !== 'weekly') return 'Chưa rõ giờ';
+  const m = date.getHours() * 60 + date.getMinutes();
+  const spill = (hours.days[(date.getDay() + 6) % 7] ?? []).find(([open, close]) => m >= open - DAY_MIN && m < close - DAY_MIN);
+  if (spill) return fmtInterval(spill);
   const today = hours.days[date.getDay()] ?? [];
   if (!today.length) return 'Nghỉ hôm nay';
-  return today.map(([open, close]) => `${fmtMinuteOfDay(open)}–${fmtMinuteOfDay(close)}`).join(' & ');
+  return today.map(fmtInterval).join(' & ');
 }
 
 /** VND amount -> '120k' or '1,5tr'. */
@@ -38,6 +46,17 @@ const BADGES = {
   unverified: { icon: '⚪', text: 'Chưa chắc đúng quán' },
   no_coords: { icon: '⚪', text: 'Không có vị trí' },
 };
+
+const ORANGE = new Set(['near_close', 'closes_during']);
+
+/** Plan -> {orange: near_close + closes_during, other: every other warning} for the plan-card badges. */
+export function warningCounts(plan) {
+  const counts = { orange: 0, other: 0 };
+  for (const day of plan.days) {
+    for (const stop of day.stops) for (const w of stop.warnings) counts[ORANGE.has(w) ? 'orange' : 'other']++;
+  }
+  return counts;
+}
 
 /** Planner warning code -> {icon, text}. */
 export const warningBadge = (code) => BADGES[code] ?? { icon: '⚪', text: code };

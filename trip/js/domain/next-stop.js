@@ -1,6 +1,6 @@
 // Next-stop ranking after finishing a place, and re-planning the rest of the trip from a chosen place.
 import { NEAR_CLOSE_MIN } from './config.js';
-import { isOpenAt, minutesUntilClose } from './opening-hours.js';
+import { isOpenAt, plannableOpenAt, minutesUntilClose } from './opening-hours.js';
 import { travelMinutes } from './geo.js';
 import { generatePlans } from './planner.js';
 import { nextRestStart } from './rest-windows.js';
@@ -14,9 +14,10 @@ const coords = (p) => (p && p.lat != null && p.lng != null ? { lat: p.lat, lng: 
 // Warnings for arriving at `place` at `arriveAt`, coming from `from` (null when there is no previous place).
 function arrivalWarnings(place, arriveAt, from) {
   const warnings = [];
+  const open = isOpenAt(place.hours, arriveAt);
   const untilClose = minutesUntilClose(place.hours, arriveAt);
-  if (untilClose !== null && untilClose <= NEAR_CLOSE_MIN) warnings.push('near_close');
-  if (isOpenAt(place.hours, arriveAt) === null) warnings.push('unknown_hours');
+  if (open !== false && untilClose !== null && untilClose <= NEAR_CLOSE_MIN) warnings.push('near_close');
+  if (open === null) warnings.push('unknown_hours');
   if (place.status === 'unverified') warnings.push('unverified');
   if (from && (!coords(from) || !coords(place))) warnings.push('no_coords');
   return warnings;
@@ -35,7 +36,7 @@ export function rankNextStops({ places, lastPlace, now, plannedNextId, visitedId
     let group;
     if (place.id === plannedNextId) group = 'planned';
     else if (place.diversityKey === lastPlace.diversityKey) group = 'same_category';
-    else group = isOpenAt(place.hours, arriveAt) !== false ? 'other_open' : 'other_closed';
+    else group = plannableOpenAt(place.hours, arriveAt) !== false ? 'other_open' : 'other_closed'; // R20 window
     items.push({ place, group, travelMin, arriveAt, warnings: arrivalWarnings(place, arriveAt, lastPlace) });
   }
   return items.sort(

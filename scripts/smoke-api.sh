@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Smoke test for the deployed trip API (Apps Script Web App).
 #
+# WARNING: this writes to the REAL sheet. It creates a smoke trip, which replaces the active trip, then
+# finishes it. It refuses to run while a trip is active; set FORCE=1 to run anyway (that trip is lost).
+#
 #   TRIP_API_URL=https://script.google.com/macros/s/.../exec TRIP_TOKEN=... scripts/smoke-api.sh
 #
-# Optional: EXPECT_PLACES (default 35) = expected number of rows from places.list.
+# Optional: EXPECT_PLACES (default 39) = expected number of rows from places.list; FORCE=1 (see above).
 # Prints PASS/FAIL per check and exits non-zero if any check fails. The token is only sent in
 # POST bodies (piped through stdin, never on a command line or in a URL) and is never printed.
 # The smoke trip it creates stays in the sheet with status `done`; delete those rows by hand.
@@ -13,7 +16,8 @@ set -uo pipefail
 
 : "${TRIP_API_URL:?set TRIP_API_URL to the Web App /exec URL}"
 : "${TRIP_TOKEN:?set TRIP_TOKEN to the write token}"
-EXPECT_PLACES="${EXPECT_PLACES:-35}"
+EXPECT_PLACES="${EXPECT_PLACES:-39}"
+FORCE="${FORCE:-0}"
 export TRIP_TOKEN
 
 for bin in curl node; do
@@ -65,6 +69,14 @@ iso() {
     process.stdout.write(d.toISOString().slice(0, 19) + "+07:00");
   ' "$1"
 }
+
+# 0. never replace someone's active trip unless FORCE=1
+ACTIVE="$(api_get trips.getActive)"
+ACTIVE_ID="$(pick "$ACTIVE" 'r.ok === true && r.data.trip ? r.data.trip.tripId : ""')"
+if [ -n "$ACTIVE_ID" ] && [ "$FORCE" != "1" ]; then
+  echo "REFUSED: trip $ACTIVE_ID is active; the smoke test would replace it. Finish it first, or rerun with FORCE=1."
+  exit 1
+fi
 
 # 1. ping (GET open, POST with token)
 check "GET system.ping" "$(api_get system.ping)" 'r.ok === true && r.data.pong === true'

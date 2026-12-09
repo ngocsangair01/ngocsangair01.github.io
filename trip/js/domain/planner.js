@@ -1,6 +1,6 @@
 // Itinerary planner: beam search over open places, honouring rest windows and per-day diversity.
 import { MAX_STOPS_PER_DAY, NEAR_CLOSE_MIN, MAX_PLANS, CANDIDATES } from './config.js';
-import { isOpenAt, minutesUntilClose, nextOpenAt } from './opening-hours.js';
+import { plannableOpenAt, minutesUntilClose, plannableNextOpenAt } from './opening-hours.js';
 import { travelMinutes } from './geo.js';
 import { restEndAt, nextRestStart, dayKeyOf, nextDayStart, dayDiff } from './rest-windows.js';
 
@@ -9,9 +9,11 @@ const MIN_STAY_MIN = 15; // shorter visits are not worth planning
 const MAX_WAIT_MIN = 180; // don't idle longer than this (within one trip day) for a place to open
 const PREFIX_CAP = 2; // beam states allowed per key-sequence-so-far, so variety survives pruning
 const DAY0_WEIGHT = 3; // a differing first-day position counts this much in plan distance
+const DAY0_CAP = 4; // beam states per day-0 key sequence (CANDIDATES / MAX_PLANS), so first days stay varied
 const MAX_SHIFTS = 8; // rest / full-day / opening adjustments per candidate
 const PENALTY = { near_close: 30, closes_during: 45, unknown_hours: 20, unverified: 25, no_coords: 0 };
 const JITTER = 15;
+const FIRST_STOP_EXCLUDED = new Set(['near_close', 'closes_during', 'unknown_hours', 'unverified']);
 
 const addMin = (t, min) => new Date(t.getTime() + min * MIN_MS);
 const diffMin = (a, b) => Math.round((b.getTime() - a.getTime()) / MIN_MS);
@@ -38,9 +40,9 @@ function tryStop(state, place, ctx) {
       arrive = nextDayStart(rest, arrive);
       continue;
     }
-    open = isOpenAt(place.hours, arrive);
+    open = plannableOpenAt(place.hours, arrive); // unknown hours count as closed outside 07:00-22:00 (R20)
     if (open === false) {
-      const next = nextOpenAt(place.hours, arrive);
+      const next = plannableNextOpenAt(place.hours, arrive);
       if (!next) return null;
       // A wait into the next trip day is an overnight gap (like the day-full jump), not idling.
       if (dayKeyOf(rest, next) === dayKeyOf(rest, arrive)) waitMin += diffMin(arrive, next);
@@ -152,19 +154,29 @@ function distance(a, b) {
 
 const byQuality = (a, b) => b.stops.length - a.stops.length || a.score - b.score;
 
-// Keep the best expansions, at most PREFIX_CAP per key sequence so far.
+// Keep the best expansions, at most PREFIX_CAP per key sequence so far and DAY0_CAP per day-0 key
+// sequence (so plans with different first days survive later-day pruning); leftovers fill free slots.
 function prune(expansions, startKey) {
   const perPrefix = new Map();
+  const perDay0 = new Map();
   const kept = [];
+  const overflow = [];
   for (const state of expansions.sort((a, b) => a.score - b.score)) {
     const prefix = signatureOf(state, startKey);
     const n = perPrefix.get(prefix) ?? 0;
     if (n >= PREFIX_CAP) continue;
+    const day0 = prefix.split('|')[0];
+    const m = perDay0.get(day0) ?? 0;
+    if (m >= DAY0_CAP) {
+      overflow.push(state);
+      continue;
+    }
     perPrefix.set(prefix, n + 1);
+    perDay0.set(day0, m + 1);
     kept.push(state);
-    if (kept.length === CANDIDATES) break;
+    if (kept.length === CANDIDATES) return kept;
   }
-  return kept;
+  return [...kept, ...overflow.slice(0, CANDIDATES - kept.length)];
 }
 
 // Best plan first, then greedily the one farthest (max-min distance) from those picked.
@@ -219,9 +231,9 @@ export function generatePlans({ places, startAt, endAt, rest = {}, rng = Math.ra
         const hit = tryStop(state, place, ctx);
         if (hit) found.push({ place, hit });
       }
-      // Spec 7.4: a fresh plan's first stop is open and warning-free whenever such a stop exists.
+      // Spec 7.4 / R20: a fresh plan's first stop is open, with known hours and a verified place, whenever one exists.
       if (!from && state.stops.length === 0) {
-        const clean = found.filter(({ hit }) => !hit.stop.warnings.some((w) => w === 'near_close' || w === 'closes_during'));
+        const clean = found.filter(({ hit }) => !hit.stop.warnings.some((w) => FIRST_STOP_EXCLUDED.has(w)));
         if (clean.length) found = clean;
       }
       if (!found.length) finished.push(state);

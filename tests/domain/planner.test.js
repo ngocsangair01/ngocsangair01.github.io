@@ -270,3 +270,41 @@ test('mulberry32 is deterministic and in [0, 1)', () => {
     assert.ok(x >= 0 && x < 1);
   }
 });
+
+// Ruling R20: unknown-hours places only between 07:00 and 22:00, and never as a first stop.
+test('R20. a 03:30 range never yields an unknown-hours stop', () => {
+  for (const endH of [6, 10]) {
+    const plans = run({ startAt: at(11, 3, 30), endAt: at(11, endH), rest: { lunch: null, night: null } });
+    for (const stop of plans.flatMap(allStops)) {
+      if (isOpenAt(byId(stop.placeId).hours, stop.arriveAt) !== null) continue;
+      const m = stop.arriveAt.getHours() * 60 + stop.arriveAt.getMinutes();
+      assert.ok(m >= 7 * 60 && m <= 22 * 60, `${stop.placeId} at ${stop.arriveAt}`);
+    }
+    if (endH === 6) assert.ok(!plans.flatMap(allStops).some((s) => s.warnings.includes('unknown_hours')));
+  }
+});
+
+test('R20. at 03:30 the first stop is an always-open place, not an unknown or unverified one', () => {
+  const places = [
+    place({ id: 'r-a', category: 'Nước', name: 'always', hours: 'Mở cả ngày' }),
+    place({ id: 'r-u', category: 'Bún', name: 'unknown', hours: '' }),
+    place({ id: 'r-v', category: 'Nem', name: 'unverified', hours: 'Mở cả ngày', status: 'unverified' }),
+  ];
+  const plans = run({ startAt: at(11, 3, 30), endAt: at(11, 6), rest: { lunch: null, night: null } }, places);
+  assert.ok(plans.length > 0);
+  for (const plan of plans) {
+    assert.equal(allStops(plan)[0].placeId, 'r-a', plan.signature);
+    assert.ok(!allStops(plan).some((s) => s.placeId === 'r-u'), plan.signature);
+  }
+});
+
+test('R20. at 10:00 an unknown-hours place may be scheduled, but not as the first stop', () => {
+  const places = [
+    place({ id: 'r-a', category: 'Nước', name: 'always', hours: 'Mở cả ngày' }),
+    place({ id: 'r-u', category: 'Bún', name: 'unknown', hours: '' }),
+    place({ id: 'r-b', category: 'Nem', name: 'always 2', hours: 'Mở cả ngày' }),
+  ];
+  const plans = run({ startAt: at(11, 10), endAt: at(11, 16), rest: { lunch: null, night: null } }, places);
+  assert.ok(plans.some((p) => allStops(p).some((s) => s.placeId === 'r-u')), 'unknown place is scheduled');
+  for (const plan of plans) assert.notEqual(allStops(plan)[0].placeId, 'r-u', plan.signature);
+});

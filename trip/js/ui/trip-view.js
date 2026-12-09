@@ -20,8 +20,11 @@ const plannedRange = (stop) => {
   return Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) ? null : `Dự kiến ${fmtTime(from)}–${fmtTime(to)}`;
 };
 
-/** onActiveChange(isActive) keeps the bottom bar in sync; now() is injectable for checks. */
-export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () => {}, now = () => new Date() }) {
+/**
+ * onActiveChange(isActive) keeps the bottom bar in sync; now() is injectable for checks.
+ * ensureToken() resolves false when the user cancels the token dialog: the write is then skipped.
+ */
+export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () => {}, now = () => new Date(), ensureToken = async () => true }) {
   const body = el('div', { class: 'trip' }, el('p', { class: 'muted' }, 'Đang tải…'));
   root.append(el('h2', {}, 'Chuyến đang đi'), body);
   let state = null;
@@ -65,6 +68,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
   }
 
   async function startStop(stop) {
+    if (!(await ensureToken())) return;
     const at = now();
     await trips.startStop({ tripId: state.trip.tripId, seq: stop.seq, at });
     state = applyStart(state, stop.seq, at);
@@ -72,6 +76,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
   }
 
   async function finishStop(stop) {
+    if (!(await ensureToken())) return;
     const answer = await askCost();
     if (!answer) return; // dismissed: the stop stays in progress
     const at = now();
@@ -84,6 +89,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
   async function choose(item, last, at) {
     if (item.group === 'same_category' && !confirm(sameCategoryPrompt(placeOf(last.placeId)))) return;
     if (item.group !== 'planned') {
+      if (!(await ensureToken())) return;
       const rest = restOf(state.trip);
       const stops = replanTail({
         places,
@@ -102,6 +108,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
   }
 
   async function endTrip() {
+    if (!(await ensureToken())) return;
     await trips.finish(state.trip.tripId);
     onActiveChange(false);
     showToast('Đã kết thúc chuyến đi');

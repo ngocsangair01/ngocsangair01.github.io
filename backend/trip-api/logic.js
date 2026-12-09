@@ -16,7 +16,7 @@ var TRIP_STOPS_HEADERS = ['tripId', 'seq', 'placeId', 'plannedArrive', 'plannedL
 
 // Note fragments that pre-fill `Trạng thái` during migration. closed_permanently wins over unverified.
 var NOTE_CLOSED_MARKERS = ['bị đóng vĩnh viễn'];
-var NOTE_UNVERIFIED_MARKERS = ['chưa chắc', 'không tìm thấy', 'không phải quán'];
+var NOTE_UNVERIFIED_MARKERS = ['chưa chắc', 'không tìm thấy', 'không tìm được', 'không phải quán', 'không có quán', 'chưa xác minh', 'chưa xác nhận'];
 
 function isEmptyCell_(v) {
   return v === null || v === undefined || String(v).trim() === '';

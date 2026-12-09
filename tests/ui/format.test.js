@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtTime, fmtHours, fmtMoney, fmtUntilClose, warningBadge, mapHref, idleMinutes, restsDuring, dayChains } from '../../trip/js/ui/format.js';
+import { fmtTime, fmtHours, fmtMoney, fmtUntilClose, warningBadge, mapHref, idleMinutes, restsDuring, dayChains, warningCounts } from '../../trip/js/ui/format.js';
 
 const at = (iso) => new Date(iso);
 // 2026-12-09 is a Wednesday (getDay() === 3).
@@ -32,6 +32,30 @@ test('fmtHours: overnight close wraps past midnight; closed day says so', () => 
   assert.equal(fmtHours({ kind: 'weekly', days }, WED), '14:00–03:00');
   days[3] = [];
   assert.equal(fmtHours({ kind: 'weekly', days }, WED), 'Nghỉ hôm nay');
+});
+
+test('fmtHours: shows yesterday\'s overnight interval while still inside it', () => {
+  const days = Array.from({ length: 7 }, () => []);
+  days[2] = [[840, 1620]]; // Tuesday 14:00-03:00
+  assert.equal(fmtHours({ kind: 'weekly', days }, at('2026-12-09T01:00:00+07:00')), '14:00–03:00'); // Wed 01:00
+  assert.equal(fmtHours({ kind: 'weekly', days }, at('2026-12-09T03:30:00+07:00')), 'Nghỉ hôm nay');
+  const tue = at('2026-12-08T01:00:00+07:00'); // Tue 01:00, every day 14:00-03:00
+  const every = Array.from({ length: 7 }, () => [[840, 1620]]);
+  assert.equal(fmtHours({ kind: 'weekly', days: every }, tue), '14:00–03:00');
+  const split = Array.from({ length: 7 }, () => []);
+  split[2] = [[840, 1620]];
+  split[3] = [[600, 720]];
+  assert.equal(fmtHours({ kind: 'weekly', days: split }, at('2026-12-09T01:00:00+07:00')), '14:00–03:00');
+  assert.equal(fmtHours({ kind: 'weekly', days: split }, at('2026-12-09T09:00:00+07:00')), '10:00–12:00');
+});
+
+test('warningCounts: orange counts only near_close and closes_during, other counts the rest', () => {
+  const plan = { days: [
+    { index: 0, stops: [{ warnings: ['near_close', 'unknown_hours'] }, { warnings: [] }] },
+    { index: 1, stops: [{ warnings: ['closes_during', 'unverified', 'no_coords'] }] },
+  ] };
+  assert.deepEqual(warningCounts(plan), { orange: 2, other: 3 });
+  assert.deepEqual(warningCounts({ days: [] }), { orange: 0, other: 0 });
 });
 
 test('warningBadge maps every planner warning code', () => {

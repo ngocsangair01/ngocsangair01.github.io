@@ -1,15 +1,20 @@
 // Screen [2] (spec 8): one card per generated plan with its day-by-day category chain.
 import { el } from './dom.js';
-import { dayChains } from './format.js';
+import { dayChains, warningCounts } from './format.js';
 
 function planCard(plan, rank, placesById) {
   const days = dayChains(plan, placesById).map(({ day, chain, count }) =>
     el('div', { class: 'day-line' }, el('p', { class: 'chain' }, chain), el('p', { class: 'muted' }, `Ngày ${day}: ${count} điểm`)),
   );
-  const warn = plan.warningCount > 0
-    ? el('span', { class: 'badge warn', 'aria-label': `${plan.warningCount} cảnh báo` }, `🟠 ${plan.warningCount}`)
+  // 🟠 only for closing-time warnings; ⚪ for the rest (unknown hours, unverified, no location).
+  const { orange, other } = warningCounts(plan);
+  const warn = orange > 0
+    ? el('span', { class: 'badge warn', 'aria-label': `${orange} cảnh báo giờ đóng cửa` }, `🟠 ${orange}`)
     : null;
-  return el('a', { class: 'card plan-card', href: `#/plan/${encodeURIComponent(plan.id)}` }, el('div', { class: 'plan-head' }, el('h3', {}, `#${rank}`), warn), days);
+  const info = other > 0
+    ? el('span', { class: 'badge', 'aria-label': `${other} lưu ý khác` }, `⚪ ${other}`)
+    : null;
+  return el('a', { class: 'card plan-card', href: `#/plan/${encodeURIComponent(plan.id)}` }, el('div', { class: 'plan-head' }, el('h3', {}, `#${rank}`), warn || info ? el('span', { class: 'badges' }, warn, info) : null), days);
 }
 
 export function renderError(root, message, onRetry) {

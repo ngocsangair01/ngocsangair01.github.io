@@ -12,8 +12,9 @@ const newId = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`;
  * Offline write queue. Items {id, action, payload, enqueuedAt} persist in trip.queue.v1
  * and flush FIFO. NetworkError and any ApiError except stale_trip/not_found/bad_request/unknown_action
  * keep the item and stop the flush; those four drop it and call onDrop(item, error).
+ * An `unauthorized` stop also calls onUnauthorized(error), at most once per flush (the flush ends there).
  */
-export function createWriteQueue({ client, storage, onDrop = () => {} }) {
+export function createWriteQueue({ client, storage, onDrop = () => {}, onUnauthorized = () => {} }) {
   const store = safeStorage(storage);
   const load = () => {
     const v = readJson(store, QUEUE_KEY, []);
@@ -31,6 +32,10 @@ export function createWriteQueue({ client, storage, onDrop = () => {} }) {
         await client.post(item.action, item.payload);
       } catch (err) {
         // Only errors that can never succeed on retry drop the item; everything else keeps it.
+        if (err instanceof ApiError && err.code === 'unauthorized') {
+          onUnauthorized(err);
+          return;
+        }
         if (!(err instanceof ApiError) || !DROP_CODES.has(err.code)) return;
         save(load().filter((i) => i.id !== item.id));
         onDrop(item, err);

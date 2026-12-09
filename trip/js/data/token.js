@@ -18,3 +18,12 @@ export function setToken(value) {
 export function useTokenStorage(storage) {
   store = safeStorage(storage);
 }
+
+/**
+ * Before a real-mode write: true when demo or a token is stored, otherwise the result of ask()
+ * (the token dialog, which stores the token and resolves false on cancel).
+ */
+export async function ensureToken({ demo, ask }) {
+  if (demo || getToken()) return true;
+  return Boolean(await ask());
+}

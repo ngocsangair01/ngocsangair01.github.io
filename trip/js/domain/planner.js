@@ -6,7 +6,9 @@ import { restEndAt, nextRestStart, dayKeyOf, nextDayStart, dayDiff } from './res
 
 const MIN_MS = 60000;
 const MIN_STAY_MIN = 15; // shorter visits are not worth planning
-const MAX_WAIT_MIN = 180; // don't idle longer than this for a place to open
+const MAX_WAIT_MIN = 180; // don't idle longer than this (within one trip day) for a place to open
+const PREFIX_CAP = 2; // beam states allowed per key-sequence-so-far, so variety survives pruning
+const DAY0_WEIGHT = 3; // a differing first-day position counts this much in plan distance
 const MAX_SHIFTS = 8; // rest / full-day / opening adjustments per candidate
 const PENALTY = { near_close: 30, closes_during: 45, unknown_hours: 20, unverified: 25, no_coords: 0 };
 const JITTER = 15;
@@ -40,7 +42,8 @@ function tryStop(state, place, ctx) {
     if (open === false) {
       const next = nextOpenAt(place.hours, arrive);
       if (!next) return null;
-      waitMin += diffMin(arrive, next);
+      // A wait into the next trip day is an overnight gap (like the day-full jump), not idling.
+      if (dayKeyOf(rest, next) === dayKeyOf(rest, arrive)) waitMin += diffMin(arrive, next);
       arrive = next;
       continue;
     }
@@ -122,13 +125,71 @@ function toPlan(state, startKey, rank) {
   };
 }
 
-function signatureOf(state, startKey) {
+function keysByDayIndex(state, startKey) {
   const byDay = new Map();
   for (const { day, key } of state.stops) {
     const index = dayDiff(startKey, day);
     byDay.set(index, [...(byDay.get(index) ?? []), key]);
   }
-  return [...byDay].map(([index, keys]) => `${index}:${keys.join('>')}`).join('|');
+  return byDay;
+}
+
+const signatureOf = (state, startKey) =>
+  [...keysByDayIndex(state, startKey)].map(([index, keys]) => `${index}:${keys.join('>')}`).join('|');
+
+// Count of per-day key positions that differ (a missing stop counts as different); day 0 weighs more.
+function distance(a, b) {
+  let d = 0;
+  for (const index of new Set([...a.byDay.keys(), ...b.byDay.keys()])) {
+    const ka = a.byDay.get(index) ?? [];
+    const kb = b.byDay.get(index) ?? [];
+    for (let i = 0; i < Math.max(ka.length, kb.length); i++) {
+      if (ka[i] !== kb[i]) d += index === 0 ? DAY0_WEIGHT : 1;
+    }
+  }
+  return d;
+}
+
+const byQuality = (a, b) => b.stops.length - a.stops.length || a.score - b.score;
+
+// Keep the best expansions, at most PREFIX_CAP per key sequence so far.
+function prune(expansions, startKey) {
+  const perPrefix = new Map();
+  const kept = [];
+  for (const state of expansions.sort((a, b) => a.score - b.score)) {
+    const prefix = signatureOf(state, startKey);
+    const n = perPrefix.get(prefix) ?? 0;
+    if (n >= PREFIX_CAP) continue;
+    perPrefix.set(prefix, n + 1);
+    kept.push(state);
+    if (kept.length === CANDIDATES) break;
+  }
+  return kept;
+}
+
+// Best plan first, then greedily the one farthest (max-min distance) from those picked.
+// Only plans with at least (most stops - 1) stops compete, so short plans don't win on distance.
+function selectDiverse(finished, startKey) {
+  const best = new Map();
+  for (const state of finished.filter((s) => s.stops.length > 0).sort(byQuality)) {
+    const signature = signatureOf(state, startKey);
+    if (!best.has(signature)) best.set(signature, Object.assign(state, { signature, byDay: keysByDayIndex(state, startKey) }));
+  }
+  const pool = [...best.values()];
+  if (!pool.length) return [];
+  const minStops = pool[0].stops.length - 1;
+  const remaining = pool.filter((s) => s.stops.length >= minStops);
+  const picked = [remaining.shift()];
+  while (picked.length < MAX_PLANS && remaining.length) {
+    let bestIdx = 0;
+    let bestDist = -1;
+    remaining.forEach((cand, i) => {
+      const d = Math.min(...picked.map((p) => distance(p, cand)));
+      if (d > bestDist) [bestIdx, bestDist] = [i, d]; // ties keep the earlier (better-ranked) one
+    });
+    picked.push(remaining.splice(bestIdx, 1)[0]);
+  }
+  return picked;
 }
 
 /**
@@ -152,32 +213,23 @@ export function generatePlans({ places, startAt, endAt, rest = {}, rng = Math.ra
   for (let i = 0; i < maxIterations && beam.length; i++) {
     const expansions = [];
     for (const state of beam) {
-      let extended = false;
+      let found = [];
       for (const place of pool) {
         if (state.visited.has(place.id)) continue;
-        const found = tryStop(state, place, ctx);
-        if (!found) continue;
-        expansions.push(extend(state, place, found));
-        extended = true;
+        const hit = tryStop(state, place, ctx);
+        if (hit) found.push({ place, hit });
       }
-      if (!extended) finished.push(state);
+      // Spec 7.4: a fresh plan's first stop is open and warning-free whenever such a stop exists.
+      if (!from && state.stops.length === 0) {
+        const clean = found.filter(({ hit }) => !hit.stop.warnings.some((w) => w === 'near_close' || w === 'closes_during'));
+        if (clean.length) found = clean;
+      }
+      if (!found.length) finished.push(state);
+      for (const { place, hit } of found) expansions.push(extend(state, place, hit));
     }
-    expansions.sort((a, b) => a.score - b.score);
-    beam = expansions.slice(0, CANDIDATES);
+    beam = prune(expansions, startKey);
   }
   finished.push(...beam);
 
-  const ranked = finished
-    .filter((s) => s.stops.length > 0)
-    .map((s) => Object.assign(s, { signature: signatureOf(s, startKey) }))
-    .sort((a, b) => b.stops.length - a.stops.length || a.score - b.score);
-  const seen = new Set();
-  const plans = [];
-  for (const state of ranked) {
-    if (seen.has(state.signature)) continue;
-    seen.add(state.signature);
-    plans.push(toPlan(state, startKey, plans.length + 1));
-    if (plans.length === MAX_PLANS) break;
-  }
-  return plans;
+  return selectDiverse(finished, startKey).map((state, i) => toPlan(state, startKey, i + 1));
 }

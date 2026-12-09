@@ -127,17 +127,17 @@ test('10/11. arriving 20 minutes before close gives near_close and closes_during
 });
 
 test('12. an unknown-hours place gets unknown_hours', () => {
-  const plans = generatePlans({ places: [byId('f-07')], startAt: at(11, 10), endAt: at(11, 12), rest: { lunch: null, night: null }, rng: mulberry32(42) });
+  const plans = generatePlans({ places: [byId('f-06')], startAt: at(11, 10), endAt: at(11, 12), rest: { lunch: null, night: null }, rng: mulberry32(42) });
   assert.equal(plans.length, 1);
   assert.ok(allStops(plans[0])[0].warnings.includes('unknown_hours'));
 });
 
 test('unverified status and missing coordinates are flagged', () => {
-  const plans = generatePlans({ places: [byId('f-10'), byId('f-07')], startAt: at(11, 10), endAt: at(11, 14), rest: { lunch: null, night: null }, rng: mulberry32(42) });
+  const plans = generatePlans({ places: [byId('f-08'), byId('f-06')], startAt: at(11, 10), endAt: at(11, 14), rest: { lunch: null, night: null }, rng: mulberry32(42) });
   const stops = plans.flatMap(allStops);
-  const ver = stops.find((s) => s.placeId === 'f-10');
+  const ver = stops.find((s) => s.placeId === 'f-08');
   assert.ok(ver.warnings.includes('unverified'));
-  for (const s of stops.filter((x) => x.travelMin > 0)) assert.ok(s.warnings.includes('no_coords'), 'leg to/from f-07 has no coords');
+  for (const s of stops.filter((x) => x.travelMin > 0)) assert.ok(s.warnings.includes('no_coords'), 'leg to/from f-06 has no coords');
   assert.ok(stops.some((s) => s.travelMin > 0), 'expected a second stop');
 });
 
@@ -157,7 +157,7 @@ test('14. endAt <= startAt throws RangeError', () => {
 });
 
 test('16. a gap before opening gives waitMin > 0', () => {
-  const p = place({ id: 'w-1', category: 'Chè', name: 'x', hours: '09:00–22:00', lat: 20.86, lng: 106.68 });
+  const p = place({ id: 'w-1', category: 'Nước', name: 'x', hours: '09:00–22:00', lat: 20.86, lng: 106.68 });
   const plans = generatePlans({ places: [p], startAt: at(11, 8), endAt: at(11, 12), rest: { lunch: null, night: null }, rng: mulberry32(42) });
   const [stop] = allStops(plans[0]);
   assert.equal(stop.waitMin, 60);
@@ -165,12 +165,12 @@ test('16. a gap before opening gives waitMin > 0', () => {
 });
 
 test('waits longer than 180 minutes are skipped', () => {
-  const p = place({ id: 'w-2', category: 'Chè', name: 'x', hours: '17:00–22:00', lat: 20.86, lng: 106.68 });
+  const p = place({ id: 'w-2', category: 'Nước', name: 'x', hours: '17:00–22:00', lat: 20.86, lng: 106.68 });
   assert.deepEqual(generatePlans({ places: [p], startAt: at(11, 8), endAt: at(11, 22), rest: { lunch: null, night: null }, rng: mulberry32(42) }), []);
 });
 
 test('arrival inside a rest window is moved to the rest end; stay is cut at the next rest start', () => {
-  const p = place({ id: 'r-1', category: 'Cà phê', name: 'x', hours: 'Mở cả ngày', lat: 20.86, lng: 106.68, stay: 90 });
+  const p = place({ id: 'r-1', category: 'Nước', name: 'x', hours: 'Mở cả ngày', lat: 20.86, lng: 106.68, stay: 90 });
   const rest = { lunch: LUNCH, night: null };
   const [plan] = generatePlans({ places: [p], startAt: at(11, 12, 30), endAt: at(11, 18), rest, rng: mulberry32(42) });
   assert.deepEqual(allStops(plan)[0].arriveAt, at(11, 14));
@@ -192,7 +192,7 @@ test('days are grouped by trip day with the night-rest end as boundary', () => {
 });
 
 test('from: continues from a place, skipping visited ids and today\'s used keys', () => {
-  const from = { placeId: 'f-01', at: at(11, 15), usedKeysToday: ['Bánh mì', 'Ốc'], visitedIds: ['f-01', 'f-03'] };
+  const from = { placeId: 'f-01', at: at(11, 15), usedKeysToday: ['Bánh mì', 'Bún'], visitedIds: ['f-01', 'f-03'] };
   const scenario = { startAt: at(11, 10), endAt: at(11, 22), rest: { lunch: null, night: null } };
   const plans = generatePlans({ places: PLACES, ...scenario, from, rng: mulberry32(42) });
   assert.ok(plans.length > 0);
@@ -212,6 +212,49 @@ test('from.stopsToday counts toward the daily maximum', () => {
   const from = { placeId: 'f-01', at: at(11, 15), usedKeysToday: [], visitedIds: ['f-01'], stopsToday: 3 };
   const plans = generatePlans({ places: PLACES, startAt: at(11, 10), endAt: at(11, 22), rest: { lunch: null, night: null }, from, rng: mulberry32(42) });
   for (const plan of plans) assert.equal(allStops(plan).length, 1);
+});
+
+const day0Seq = (plan) => (plan.days.find((d) => d.index === 0)?.stops ?? []).map((s) => byId(s.placeId).diversityKey).join('>');
+
+test('R9. single-day window: 5 plans with distinct day-0 key sequences', () => {
+  const plans = run(SCENARIOS.oneDayNoRest);
+  assert.equal(plans.length, 5);
+  const seqs = plans.map(day0Seq);
+  assert.ok(new Set(seqs).size >= 3, `day-0 sequences: ${seqs.join(' / ')}`);
+  assert.equal(new Set(seqs).size, plans.length, `repeated day-0 sequence: ${seqs.join(' / ')}`);
+});
+
+test('R9. multi-day trip: no two plans share a day-0 key sequence', () => {
+  const plans = run(SCENARIOS.multiDayWithRest);
+  assert.equal(plans.length, 5);
+  const seqs = plans.map(day0Seq);
+  assert.ok(new Set(seqs).size >= 3, `day-0 sequences: ${seqs.join(' / ')}`);
+  assert.equal(new Set(seqs).size, plans.length, `repeated day-0 sequence: ${seqs.join(' / ')}`);
+});
+
+test('R10. no night rest: an overnight gap longer than 180 minutes does not end a multi-day plan', () => {
+  const cats = ['Bánh mì', 'Bún', 'Nước', 'Bánh đa', 'Nem', 'Bánh bèo'];
+  const morning = cats.map((category, i) =>
+    place({ id: `m-${i}`, category, name: category, hours: '06:00–11:00', lat: 20.86 + i * 0.002, lng: 106.68, stay: 45 }));
+  const places = [byId('f-05'), ...morning];
+  const scenario = { startAt: at(11, 23, 30), endAt: at(13, 22), rest: { lunch: null, night: null } };
+  const plans = generatePlans({ places, ...scenario, rng: mulberry32(42) });
+  assert.ok(plans.length > 0);
+  const stops = allStops(plans[0]);
+  assert.ok(stops.some((s) => s.arriveAt.getDate() === 12), 'expected stops on Saturday');
+  assert.ok(stops.some((s) => s.arriveAt.getDate() === 13), 'expected stops on Sunday');
+});
+
+test('R11. a fresh plan starts at a warning-free place when one is open', () => {
+  const nearClose = place({ id: 'n-1', category: 'Bánh mì', name: 'x', hours: '06:00–10:20', lat: 20.86, lng: 106.68 });
+  const fine = place({ id: 'n-2', category: 'Bún', name: 'y', hours: '06:00–22:00', lat: 20.861, lng: 106.68 });
+  const plans = generatePlans({ places: [nearClose, fine], startAt: at(11, 10), endAt: at(11, 14), rest: { lunch: null, night: null }, rng: mulberry32(42) });
+  assert.ok(plans.length > 0);
+  for (const plan of plans) {
+    const [first] = allStops(plan);
+    assert.equal(first.placeId, 'n-2');
+    assert.deepEqual(first.warnings, []);
+  }
 });
 
 test('17. same seed gives deep-equal output', () => {

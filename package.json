@@ -1,0 +1,1 @@
+{"type":"module","scripts":{"test":"TZ=Asia/Ho_Chi_Minh node --test \"tests/**/*.test.js\""}}

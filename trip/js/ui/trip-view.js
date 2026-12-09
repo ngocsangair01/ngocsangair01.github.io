@@ -7,7 +7,7 @@ import { showToast } from './toast.js';
 import { askCost } from './cost-dialog.js';
 import { renderNextStops } from './next-stops-view.js';
 import { renderError } from './plans-view.js';
-import { currentStop, lastDoneStop, visitedIdsOf, usedKeysToday, restOf, applyStart, applyComplete, applyReplace } from './trip-state.js';
+import { currentStop, lastDoneStop, visitedIdsOf, usedKeysToday, restOf, shiftTail, applyStart, applyComplete, applyReplace } from './trip-state.js';
 import { ApiError } from '../data/apps-script-client.js';
 import { isOpenAt, minutesUntilClose } from '../domain/opening-hours.js';
 import { rankNextStops, sameCategoryPrompt, replanTail } from '../domain/next-stop.js';
@@ -148,7 +148,9 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
     }
     const current = currentStop(state.stops);
     if (current && !after) {
-      body.append(stopCard(current));
+      // Planned times follow the actual Bắt đầu / Kết thúc times (spec 7.5); display only.
+      const shown = shiftTail(state.stops, byId, restOf(state.trip)).find((s) => s.seq === current.seq);
+      body.append(stopCard(shown));
       return;
     }
     const last = after?.stop ?? lastDoneStop(state.stops);

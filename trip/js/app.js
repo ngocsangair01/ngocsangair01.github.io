@@ -11,6 +11,7 @@ import { renderSetup, loadSetup, toPlanInput } from './ui/setup-view.js';
 import { renderPlans, renderError } from './ui/plans-view.js';
 import { renderPlanDetail } from './ui/plan-detail-view.js';
 import { renderTrip } from './ui/trip-view.js';
+import { dropNotice } from './ui/trip-state.js';
 
 const root = document.getElementById('app');
 const storage = (() => {
@@ -26,7 +27,12 @@ const ctx = await createAppContext({
   demo,
   fetch: (...args) => globalThis.fetch(...args),
   storage,
-  onDrop: () => showToast('Một thao tác không gửi được và đã bị bỏ qua'),
+  // Queued writes never reject to the view, so a stale trip is detected here (real mode).
+  onDrop: (item, error) => {
+    const { text, reload } = dropNotice(error);
+    showToast(text);
+    if (reload && location.hash.startsWith('#/trip')) route();
+  },
 });
 if (demo) document.getElementById('demo-badge').hidden = false;
 

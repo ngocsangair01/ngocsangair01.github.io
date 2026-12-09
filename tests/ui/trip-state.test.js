@@ -131,3 +131,66 @@ test('applyReplace keeps stops up to afterSeq and appends the new ones, first as
   assert.equal(after.stops[1].tripId, 't1');
   assert.equal(currentStop(after.stops).placeId, 'x');
 });
+
+import { shiftTail, dropNotice } from '../../trip/js/ui/trip-state.js';
+import { ApiError } from '../../trip/js/data/apps-script-client.js';
+
+// No coords -> travelMinutes = NO_COORDS_TRAVEL_MIN (20).
+const P = (id, stayMinutes = 60) => ({ id, diversityKey: id, lat: null, lng: null, stayMinutes });
+const placesById = new Map(['a', 'b', 'c'].map((id) => [id, P(id)]));
+const tail = (extraA = {}) => [
+  stop(1, 'a', { plannedArrive: '2026-12-09T08:00:00+07:00', plannedLeave: '2026-12-09T09:00:00+07:00', ...extraA }),
+  stop(2, 'b', { plannedArrive: '2026-12-09T09:20:00+07:00', plannedLeave: '2026-12-09T10:20:00+07:00' }),
+  stop(3, 'c', { plannedArrive: '2026-12-09T10:40:00+07:00', plannedLeave: '2026-12-09T11:40:00+07:00' }),
+];
+const times = (stops) => stops.map((s) => [s.seq, s.plannedArrive.slice(11, 16), s.plannedLeave.slice(11, 16)]);
+
+test('shiftTail: nothing done and nothing started -> unchanged', () => {
+  const stops = tail();
+  assert.deepEqual(shiftTail(stops, placesById, {}), stops);
+});
+
+test('shiftTail: a late finish pushes every remaining stop by travel + stay', () => {
+  const stops = tail({ actualStartedAt: '2026-12-09T08:30:00+07:00', actualDoneAt: '2026-12-09T10:00:00+07:00' });
+  assert.deepEqual(times(shiftTail(stops, placesById, {})), [[1, '08:00', '09:00'], [2, '10:20', '11:20'], [3, '11:40', '12:40']]);
+});
+
+test('shiftTail: a started current stop uses its actual start', () => {
+  const stops = tail({ actualStartedAt: '2026-12-09T08:45:00+07:00' });
+  assert.deepEqual(times(shiftTail(stops, placesById, {})), [[1, '08:45', '09:45'], [2, '10:05', '11:05'], [3, '11:25', '12:25']]);
+});
+
+test('shiftTail: arrival inside a rest window moves to its end; stay is cut at the next rest start', () => {
+  const rest = { lunch: { start: '11:00', end: '13:00' } };
+  const stops = tail({ actualDoneAt: '2026-12-09T10:00:00+07:00' });
+  // b: arrive 10:20, leave cut at 11:00; c: 11:20 is inside lunch -> 13:00-14:00.
+  assert.deepEqual(times(shiftTail(stops, placesById, rest)), [[1, '08:00', '09:00'], [2, '10:20', '11:00'], [3, '13:00', '14:00']]);
+});
+
+test('shiftTail does not pull a stop onto an earlier trip day than planned', () => {
+  const stops = [
+    stop(1, 'a', { plannedArrive: '2026-12-09T20:00:00+07:00', plannedLeave: '2026-12-09T21:00:00+07:00', actualDoneAt: '2026-12-09T20:30:00+07:00' }),
+    stop(2, 'b', { plannedArrive: '2026-12-10T08:00:00+07:00', plannedLeave: '2026-12-10T09:00:00+07:00' }),
+  ];
+  assert.deepEqual(times(shiftTail(stops, placesById, {})), [[1, '20:00', '21:00'], [2, '08:00', '09:00']]);
+});
+
+test('dropNotice: stale_trip asks for a reload, other drops show the generic message', () => {
+  assert.deepEqual(dropNotice(new ApiError('stale_trip')), { text: 'Chuyến đi đã thay đổi trên máy khác, đang tải lại', reload: true });
+  assert.deepEqual(dropNotice(new ApiError('not_found')), { text: 'Một thao tác không gửi được và đã bị bỏ qua', reload: false });
+  assert.deepEqual(dropNotice(undefined), { text: 'Một thao tác không gửi được và đã bị bỏ qua', reload: false });
+});
+
+test('shiftTail waits for a closed place to open (like the planner), then out of rest again', () => {
+  const daily = (open, close) => ({ kind: 'weekly', days: Array.from({ length: 7 }, () => [[open, close]]) });
+  const byId = new Map([['a', P('a')], ['b', { ...P('b'), hours: daily(14 * 60, 27 * 60) }]]);
+  const rest = { night: { start: '23:00', end: '07:00' } };
+  const stops = [
+    stop(1, 'a', { plannedArrive: '2026-12-09T22:00:00+07:00', plannedLeave: '2026-12-09T23:00:00+07:00', actualDoneAt: '2026-12-09T23:29:00+07:00' }),
+    stop(2, 'b', { plannedArrive: '2026-12-10T14:00:00+07:00', plannedLeave: '2026-12-10T15:00:00+07:00' }),
+  ];
+  // 23:49 is in the night rest -> 07:00 on 12-10, closed until 14:00.
+  const out = shiftTail(stops, byId, rest);
+  assert.equal(out[1].plannedArrive, '2026-12-10T14:00:00+07:00');
+  assert.equal(out[1].plannedLeave, '2026-12-10T15:00:00+07:00');
+});

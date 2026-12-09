@@ -9,6 +9,8 @@ export function askCost() {
   return new Promise((resolve) => {
     const input = el('input', { type: 'text', id: 'cost-input', inputmode: 'numeric', autocomplete: 'off', 'aria-describedby': 'cost-error' });
     const error = el('p', { class: 'error', id: 'cost-error', hidden: true }, 'Nhập số nghìn đồng, ví dụ 120');
+    // `Lưu` is the only submit button, so Enter / Go in the input saves the typed cost.
+    const skip = el('button', { type: 'button' }, 'Bỏ qua');
     const form = el(
       'form',
       { method: 'dialog', novalidate: true },
@@ -19,17 +21,17 @@ export function askCost() {
       el(
         'div',
         { class: 'actions' },
-        el('button', { type: 'submit', value: 'skip' }, 'Bỏ qua'),
+        skip,
         el('button', { type: 'submit', value: 'save', class: 'primary' }, 'Lưu'),
       ),
     );
     const dialog = el('dialog', { class: 'dialog cost-dialog', 'aria-labelledby': 'cost-title' }, form);
     let result = null;
+    skip.addEventListener('click', () => {
+      result = { cost: null };
+      dialog.close();
+    });
     form.addEventListener('submit', (event) => {
-      if (event.submitter?.value === 'skip') {
-        result = { cost: null };
-        return;
-      }
       const parsed = parseCostK(input.value);
       if (!parsed.ok) {
         event.preventDefault();

@@ -1,7 +1,14 @@
 // Pure helpers for the on-trip screen: which stop is current, what was visited today, cost input parsing,
 // and optimistic updates of the local {trip, stops, lastCostByPlace} copy (writes are queued in real mode).
-import { dayKeyOf } from '../domain/rest-windows.js';
+import { dayKeyOf, restEndAt, nextRestStart } from '../domain/rest-windows.js';
+import { travelMinutes } from '../domain/geo.js';
+import { isOpenAt, nextOpenAt } from '../domain/opening-hours.js';
+import { ApiError } from '../data/apps-script-client.js';
 import { isoVnOrString } from '../data/iso.js';
+
+const MIN_MS = 60000;
+const addMin = (t, min) => new Date(t.getTime() + min * MIN_MS);
+const coords = (p) => (p && p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null);
 
 const bySeq = (a, b) => a.seq - b.seq;
 const isDone = (s) => Boolean(s.actualDoneAt);
@@ -76,4 +83,53 @@ export function applyReplace(state, afterSeq, stops) {
     source: i === 0 ? 'user_override' : 'plan',
   }));
   return { ...state, stops: [...state.stops.filter((s) => s.seq <= afterSeq), ...added] };
+}
+
+/**
+ * Display-only re-timing of the not-done stops from what actually happened (spec 7.5, ruling R18).
+ * Starts at the last actualDoneAt (or the current stop's actualStartedAt); each stop arrives at the previous
+ * leave + travel, moved out of rest windows and past closed hours, and leaves after its stay, cut at the next rest start.
+ * A stop never moves onto an earlier trip day than planned (the gap is a night, not free time).
+ * Nothing is persisted, so every device derives the same times from the same sheet rows.
+ */
+export function shiftTail(stops, placesById, rest) {
+  const sorted = [...stops].sort(bySeq);
+  const last = sorted.filter(isDone).at(-1) ?? null;
+  const first = sorted.find((s) => !isDone(s));
+  if (!first || (!last && !first.actualStartedAt)) return stops;
+  let prev = last ? placesById.get(last.placeId) : null;
+  let t = last ? new Date(last.actualDoneAt) : null;
+  const shifted = new Map();
+  for (const s of sorted) {
+    if (isDone(s)) continue;
+    const place = placesById.get(s.placeId);
+    let arrive;
+    if (s === first && s.actualStartedAt) {
+      arrive = new Date(s.actualStartedAt);
+    } else {
+      arrive = addMin(t, travelMinutes(coords(prev), coords(place)).minutes);
+      arrive = restEndAt(rest, arrive) ?? arrive;
+      if (place?.hours && isOpenAt(place.hours, arrive) === false) {
+        arrive = nextOpenAt(place.hours, arrive) ?? arrive; // wait for opening, as the planner does
+        arrive = restEndAt(rest, arrive) ?? arrive;
+      }
+      const planned = new Date(s.plannedArrive);
+      if (!Number.isNaN(planned.getTime()) && dayKeyOf(rest, arrive) < dayKeyOf(rest, planned)) arrive = planned;
+    }
+    let leave = addMin(arrive, place?.stayMinutes ?? 60);
+    const restStart = nextRestStart(rest, arrive);
+    if (restStart && restStart < leave) leave = restStart;
+    shifted.set(s.seq, { plannedArrive: isoVnOrString(arrive), plannedLeave: isoVnOrString(leave) });
+    prev = place;
+    t = leave;
+  }
+  return stops.map((s) => (shifted.has(s.seq) ? { ...s, ...shifted.get(s.seq) } : s));
+}
+
+/** Toast text for a queued write the server rejected; stale_trip also asks the trip screen to reload. */
+export function dropNotice(error) {
+  if (error instanceof ApiError && error.code === 'stale_trip') {
+    return { text: 'Chuyến đi đã thay đổi trên máy khác, đang tải lại', reload: true };
+  }
+  return { text: 'Một thao tác không gửi được và đã bị bỏ qua', reload: false };
 }

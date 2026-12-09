@@ -4,13 +4,22 @@
 var API_VERSION = 1;
 
 // Routes are keyed by HTTP method, then action: ROUTES[method][action] = {auth, handler(payload)}.
+// Handlers live in places.js, trips.js and setup.js (Apps Script files share one global scope).
 // system.ping exists for both: GET is open, POST requires the token (used to verify write access).
 var ROUTES = {
   GET: {
     'system.ping': { auth: false, handler: function (payload) { return { pong: true }; } },
+    'places.list': { auth: false, handler: function (payload) { return placesList_(); } },
+    'trips.getActive': { auth: false, handler: function (payload) { return tripsGetActive_(); } },
   },
   POST: {
     'system.ping': { auth: true, handler: function (payload) { return { pong: true }; } },
+    'trips.create': { auth: true, handler: function (payload) { return tripsCreate_(payload); } },
+    'trips.startStop': { auth: true, handler: function (payload) { return tripsStartStop_(payload); } },
+    'trips.completeStop': { auth: true, handler: function (payload) { return tripsCompleteStop_(payload); } },
+    'trips.replaceRemainingStops': { auth: true, handler: function (payload) { return tripsReplaceRemainingStops_(payload); } },
+    'trips.finish': { auth: true, handler: function (payload) { return tripsFinish_(payload); } },
+    'setup.migrate': { auth: true, handler: function (payload) { return setupMigrate_(); } },
   },
 };
 

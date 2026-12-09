@@ -54,3 +54,30 @@ test('non-JSON POST body yields ok:false without stack trace', () => {
   assert.equal(r.version, 1);
   assert.doesNotMatch(raw, /\bat \S+|stack|\.js:\d+/i);
 });
+
+test('routes are registered by method with the expected auth', () => {
+  const c = load();
+  const auth = (m) => Object.fromEntries(Object.entries(c.ROUTES[m]).map(([k, r]) => [k, r.auth]));
+  assert.deepEqual(auth('GET'), { 'system.ping': false, 'places.list': false, 'trips.getActive': false });
+  assert.deepEqual(auth('POST'), {
+    'system.ping': true,
+    'trips.create': true,
+    'trips.startStop': true,
+    'trips.completeStop': true,
+    'trips.replaceRemainingStops': true,
+    'trips.finish': true,
+    'setup.migrate': true,
+  });
+});
+
+test('write actions require the token before touching the sheet', () => {
+  const c = load();
+  for (const action of ['trips.create', 'trips.finish', 'setup.migrate']) {
+    assert.deepEqual(out(c.doPost(post({ action, token: 'x', payload: {} }))), { ok: false, error: 'unauthorized', version: 1 });
+  }
+});
+
+test('write actions are not reachable over GET', () => {
+  const c = load();
+  assert.deepEqual(out(c.doGet({ parameter: { action: 'trips.create' } })), { ok: false, error: 'unknown_action', version: 1 });
+});

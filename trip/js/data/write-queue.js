@@ -1,15 +1,17 @@
-import { ApiError, NetworkError } from './apps-script-client.js';
+import { ApiError } from './apps-script-client.js';
 import { safeStorage, readJson, writeJson } from './safe-storage.js';
 
 export const QUEUE_KEY = 'trip.queue.v1';
+
+const DROP_CODES = new Set(['stale_trip', 'not_found', 'bad_request', 'unknown_action']);
 
 let seq = 0;
 const newId = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`;
 
 /**
  * Offline write queue. Items {id, action, payload, enqueuedAt} persist in trip.queue.v1
- * and flush FIFO. NetworkError / busy keep the item and stop the flush; any other ApiError
- * drops the item and calls onDrop(item, error).
+ * and flush FIFO. NetworkError and any ApiError except stale_trip/not_found/bad_request/unknown_action
+ * keep the item and stop the flush; those four drop it and call onDrop(item, error).
  */
 export function createWriteQueue({ client, storage, onDrop = () => {} }) {
   const store = safeStorage(storage);
@@ -28,8 +30,8 @@ export function createWriteQueue({ client, storage, onDrop = () => {} }) {
       try {
         await client.post(item.action, item.payload);
       } catch (err) {
-        if (err instanceof NetworkError || (err instanceof ApiError && err.code === 'busy')) return;
-        if (!(err instanceof ApiError)) throw err;
+        // Only errors that can never succeed on retry drop the item; everything else keeps it.
+        if (!(err instanceof ApiError) || !DROP_CODES.has(err.code)) return;
         save(load().filter((i) => i.id !== item.id));
         onDrop(item, err);
         continue;

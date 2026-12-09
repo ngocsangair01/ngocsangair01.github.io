@@ -57,6 +57,33 @@ test('stale_trip drops the item and calls onDrop once; later items continue', as
   assert.equal(client.calls.length, 2);
 });
 
+for (const code of ['busy', 'unauthorized', 'not_configured', 'internal_error', 'not_migrated', 'something_new']) {
+  test(`ApiError ${code} keeps the item and stops the flush`, async () => {
+    const dropped = [];
+    const storage = memoryStorage();
+    const client = scriptedClient([new ApiError(code)]);
+    const q = createWriteQueue({ client, storage, onDrop: (i) => dropped.push(i) });
+    await q.enqueue('a', { n: 1 });
+    await q.enqueue('a', { n: 2 });
+    await q.flush();
+    assert.equal(client.calls.length, 1);
+    assert.deepEqual(JSON.parse(storage.getItem('trip.queue.v1')).map((i) => i.payload.n), [1, 2]);
+    assert.equal(dropped.length, 0);
+  });
+}
+
+for (const code of ['stale_trip', 'not_found', 'bad_request', 'unknown_action']) {
+  test(`ApiError ${code} drops the item and calls onDrop`, async () => {
+    const dropped = [];
+    const storage = memoryStorage();
+    const q = createWriteQueue({ client: scriptedClient([new ApiError(code)]), storage, onDrop: (i, e) => dropped.push(e.code) });
+    await q.enqueue('a', { n: 1 });
+    await q.flush();
+    assert.deepEqual(JSON.parse(storage.getItem('trip.queue.v1')), []);
+    assert.deepEqual(dropped, [code]);
+  });
+}
+
 test('busy keeps the item for a later retry', async () => {
   const dropped = [];
   const q = createWriteQueue({ client: scriptedClient([new ApiError('busy')]), storage: memoryStorage(), onDrop: (i) => dropped.push(i) });

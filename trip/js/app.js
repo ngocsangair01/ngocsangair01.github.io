@@ -10,6 +10,7 @@ import { askToken } from './ui/token-dialog.js';
 import { renderSetup, loadSetup, toPlanInput } from './ui/setup-view.js';
 import { renderPlans, renderError } from './ui/plans-view.js';
 import { renderPlanDetail } from './ui/plan-detail-view.js';
+import { renderTrip } from './ui/trip-view.js';
 
 const root = document.getElementById('app');
 const storage = (() => {
@@ -64,6 +65,7 @@ async function applyPlan(plan) {
     if (active.trip && !confirm('Đang có chuyến đi khác, thay thế?')) return;
     const { startAt, endAt, rest } = toPlanInput(loadSetup(storage));
     await ctx.trips.create({ startAt, endAt, rest, stops: plan.days.flatMap((d) => d.stops) });
+    setTripActive(true);
     location.hash = '#/trip';
   } catch (err) {
     if (err instanceof ApiError && err.code === 'unauthorized') {
@@ -75,15 +77,12 @@ async function applyPlan(plan) {
   }
 }
 
-// Placeholder until Task 11 builds the on-trip screen.
-async function renderTrip(view) {
-  view.append(el('h2', {}, 'Chuyến đang đi'));
-  try {
-    const { trip } = await ctx.trips.getActive();
-    view.append(el('p', { class: 'muted', id: 'trip-id' }, trip ? `Mã chuyến: ${trip.tripId}` : 'Chưa có chuyến nào'));
-  } catch {
-    renderError(view, 'Không tải được chuyến đi.', route);
-  }
+// Bottom bar (spec 8): every screen links to the active trip. body.has-trip-bar reserves room for it.
+const tripBar = el('nav', { class: 'trip-bar', 'aria-label': 'Chuyến đi' }, el('a', { href: '#/trip' }, 'Chuyến đang đi'));
+function setTripActive(active) {
+  if (active && !tripBar.isConnected) document.body.append(tripBar);
+  if (!active) tripBar.remove();
+  document.body.classList.toggle('has-trip-bar', active);
 }
 
 function route() {
@@ -99,12 +98,15 @@ function route() {
   if (detail) {
     return renderPlanDetail(view, { planId: decodeURIComponent(detail[1]), loadPlans, trips: ctx.trips, rest: toPlanInput(loadSetup(storage)).rest, onApply: applyPlan, onRetry: route });
   }
-  if (hash === '#/trip') return renderTrip(view);
+  if (hash === '#/trip') return renderTrip(view, { trips: ctx.trips, loadPlaces, onActiveChange: setTripActive });
   return renderSetup(view, { storage, onSubmit: () => { location.hash = '#/plans'; } });
 }
 
 window.addEventListener('hashchange', route);
 route();
+if (ctx.configured) {
+  ctx.trips.getActive().then(({ trip }) => setTripActive(Boolean(trip)), () => {}); // bar stays hidden when offline
+}
 
 if (!ctx.demo && ctx.configured) {
   ctx.queue.attachOnlineListener();

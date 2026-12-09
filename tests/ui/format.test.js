@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtTime, fmtHours, fmtMoney, warningBadge, mapHref, idleMinutes, restsDuring, dayChains } from '../../trip/js/ui/format.js';
+import { fmtTime, fmtHours, fmtMoney, fmtUntilClose, warningBadge, mapHref, idleMinutes, restsDuring, dayChains } from '../../trip/js/ui/format.js';
 
 const at = (iso) => new Date(iso);
 // 2026-12-09 is a Wednesday (getDay() === 3).
@@ -97,4 +97,11 @@ test('dayChains lists diversity labels and stop counts per trip day', () => {
     { day: 1, chain: 'Bánh mì → bánh cuốn', count: 2 },
     { day: 3, chain: 'Bánh đa', count: 1 },
   ]);
+});
+
+test('fmtUntilClose shows hours and minutes left, dropping zero parts', () => {
+  assert.equal(fmtUntilClose(190), 'còn 3h 10p');
+  assert.equal(fmtUntilClose(180), 'còn 3h');
+  assert.equal(fmtUntilClose(45), 'còn 45p');
+  assert.equal(fmtUntilClose(0), 'còn 0p');
 });

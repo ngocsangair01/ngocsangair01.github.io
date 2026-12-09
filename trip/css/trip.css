@@ -127,3 +127,52 @@ input[type="checkbox"] { display: inline-block; width: 24px; min-height: 24px; h
 .dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .dialog h2 { margin-top: 0; }
 .dialog .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+
+/* On-trip screen */
+.current-stop .stop-label { margin: 0; font-size: .8125rem; font-weight: 600; text-transform: uppercase; color: var(--accent); }
+.current-stop .closed, .badge.closed { color: var(--warn); font-weight: 600; }
+.stop-actions { margin-top: 12px; }
+.just-done { margin: 0 0 4px; }
+button.next-item {
+  display: block;
+  margin-bottom: 8px;
+  border: 1px solid transparent;
+  text-align: left;
+}
+button.next-item.planned { border-color: var(--accent); }
+.next-item > span { display: block; }
+.next-item .planned-mark { color: var(--accent); font-weight: 600; font-size: .875rem; }
+.next-item .next-name { font-weight: 600; overflow-wrap: anywhere; }
+.next-item .next-meta { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.next-item .badges { display: flex; }
+.cost-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.cost-row input { flex: 1; }
+.cost-suffix { font-weight: 600; }
+
+/* Bottom bar shown on every screen while a trip is active (spec 8) */
+.trip-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  background: var(--card);
+  box-shadow: 0 -1px 3px rgba(0, 0, 0, .15);
+  z-index: 5;
+}
+.trip-bar a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 608px;
+  min-height: 44px;
+  margin: 0 auto;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+  text-decoration: none;
+}
+body.has-trip-bar main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+body.has-trip-bar .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+body.has-trip-bar .sticky-actions { bottom: calc(60px + env(safe-area-inset-bottom)); }

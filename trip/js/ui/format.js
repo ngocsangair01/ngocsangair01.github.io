@@ -23,6 +23,14 @@ export function fmtMoney(amount) {
   return `${String(Math.round(amount / 1e5) / 10).replace('.', ',')}tr`;
 }
 
+/** Minutes until close -> 'còn 3h 10p' | 'còn 3h' | 'còn 45p'. */
+export function fmtUntilClose(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `còn ${m}p`;
+  return m ? `còn ${h}h ${m}p` : `còn ${h}h`;
+}
+
 const BADGES = {
   near_close: { icon: '🟠', text: 'Sắp đóng' },
   closes_during: { icon: '🔴', text: 'Đóng khi đang ở' },

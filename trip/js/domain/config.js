@@ -1,0 +1,10 @@
+export const MAX_STOPS_PER_DAY = 4;
+export const NEAR_CLOSE_MIN = 30;
+export const TRAVEL_BUFFER_MIN = 10;
+export const SPEED_KMH = 20;
+export const ROAD_FACTOR = 1.3;
+export const DEFAULT_STAY_MIN = 60;
+export const NO_COORDS_TRAVEL_MIN = 20;
+export const DAY_BOUNDARY = "05:00";
+export const MAX_PLANS = 5;
+export const CANDIDATES = 20;

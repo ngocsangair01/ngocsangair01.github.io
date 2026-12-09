@@ -97,7 +97,7 @@ function route() {
   const detail = /^#\/plan\/(.+)$/.exec(hash);
   if (hash === '#/plans') return renderPlans(view, { loadPlans, onRetry: route });
   if (detail) {
-    return renderPlanDetail(view, { planId: decodeURIComponent(detail[1]), loadPlans, trips: ctx.trips, onApply: applyPlan, onRetry: route });
+    return renderPlanDetail(view, { planId: decodeURIComponent(detail[1]), loadPlans, trips: ctx.trips, rest: toPlanInput(loadSetup(storage)).rest, onApply: applyPlan, onRetry: route });
   }
   if (hash === '#/trip') return renderTrip(view);
   return renderSetup(view, { storage, onSubmit: () => { location.hash = '#/plans'; } });

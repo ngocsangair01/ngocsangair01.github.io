@@ -1,9 +1,10 @@
 // Screen [3] (spec 8): every stop of one plan with travel/idle rows and the apply button.
 import { el } from './dom.js';
-import { fmtTime, fmtHours, fmtMoney, warningBadge, mapHref, idleMinutes } from './format.js';
+import { fmtTime, fmtHours, fmtMoney, warningBadge, mapHref, idleMinutes, restsDuring } from './format.js';
 import { renderError } from './plans-view.js';
 
 const MIN_IDLE_SHOWN = 10;
+const REST_LABELS = { lunch: 'Nghỉ trưa', night: 'Nghỉ đêm' };
 
 function stopCard(stop, place) {
   const badges = stop.warnings.map((code) => {
@@ -26,7 +27,7 @@ function stopCard(stop, place) {
   );
 }
 
-function stopRows(plan, byId) {
+function stopRows(plan, byId, rest) {
   const rows = [];
   let prev = null;
   let prevDay = null;
@@ -35,7 +36,8 @@ function stopRows(plan, byId) {
     for (const stop of day.stops) {
       if (prev) {
         if (stop.travelMin > 0) rows.push(el('p', { class: 'between' }, `🚶 ${stop.travelMin} phút`));
-        const idle = idleMinutes(prev, stop);
+        for (const key of restsDuring(prev, stop, rest)) rows.push(el('p', { class: 'between rest-row' }, REST_LABELS[key]));
+        const idle = idleMinutes(prev, stop, rest);
         // Across trip days the gap is the night, not free time.
         if (prevDay === day.index && idle >= MIN_IDLE_SHOWN) rows.push(el('p', { class: 'between idle' }, `Rảnh ${idle} phút`));
       }
@@ -64,8 +66,8 @@ async function fillLastCosts(root, trips) {
   }
 }
 
-/** onApply(plan, button) performs the apply flow; the button is disabled meanwhile. */
-export async function renderPlanDetail(root, { planId, loadPlans, trips, onApply, onRetry }) {
+/** onApply(plan) performs the apply flow (button disabled meanwhile); rest = the setup's rest windows. */
+export async function renderPlanDetail(root, { planId, loadPlans, trips, rest = {}, onApply, onRetry }) {
   root.append(el('a', { class: 'back', href: '#/plans' }, '‹ Danh sách'));
   let result;
   try {
@@ -91,7 +93,7 @@ export async function renderPlanDetail(root, { planId, loadPlans, trips, onApply
   });
   root.append(
     el('h2', {}, `Lịch trình #${plan.id.replace('plan-', '')}`),
-    ...stopRows(plan, byId),
+    ...stopRows(plan, byId, rest),
     el('div', { class: 'sticky-actions' }, apply),
   );
   fillLastCosts(root, trips);

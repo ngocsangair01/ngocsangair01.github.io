@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtTime, fmtHours, fmtMoney, warningBadge, mapHref, idleMinutes, dayChains } from '../../trip/js/ui/format.js';
+import { fmtTime, fmtHours, fmtMoney, warningBadge, mapHref, idleMinutes, restsDuring, dayChains } from '../../trip/js/ui/format.js';
 
 const at = (iso) => new Date(iso);
 // 2026-12-09 is a Wednesday (getDay() === 3).
@@ -54,6 +54,36 @@ test('idleMinutes = arrive - previous leave - travel, never negative', () => {
   const prev = { leaveAt: at('2026-12-09T09:00:00+07:00') };
   assert.equal(idleMinutes(prev, { arriveAt: at('2026-12-09T10:00:00+07:00'), travelMin: 15, waitMin: 0 }), 45);
   assert.equal(idleMinutes(prev, { arriveAt: at('2026-12-09T09:10:00+07:00'), travelMin: 15, waitMin: 0 }), 0);
+});
+
+const LUNCH = { start: '12:00', end: '14:00' };
+const NIGHT = { start: '23:00', end: '07:00' };
+
+test('idleMinutes subtracts the lunch rest inside the gap (R17)', () => {
+  // 11:00 -> 14:10 with 10 min travel: 180 min gap covering the whole 12:00–14:00 lunch -> 60.
+  const prev = { leaveAt: at('2026-12-09T11:00:00+07:00') };
+  const stop = { arriveAt: at('2026-12-09T14:10:00+07:00'), travelMin: 10 };
+  assert.equal(idleMinutes(prev, stop, { lunch: LUNCH }), 60);
+  assert.deepEqual(restsDuring(prev, stop, { lunch: LUNCH }), ['lunch']);
+  // Partial overlap: 10:00 -> 12:40, travel 10 -> gap 10:00–12:30 = 150, lunch part 30 -> 120.
+  const partial = { arriveAt: at('2026-12-09T12:40:00+07:00'), travelMin: 10 };
+  assert.equal(idleMinutes({ leaveAt: at('2026-12-09T10:00:00+07:00') }, partial, { lunch: LUNCH }), 120);
+});
+
+test('idleMinutes subtracts a night rest that crosses midnight', () => {
+  const prev = { leaveAt: at('2026-12-09T22:00:00+07:00') };
+  const stop = { arriveAt: at('2026-12-10T07:40:00+07:00'), travelMin: 10 };
+  // gap 22:00–07:30 = 570 min, night 23:00–07:00 = 480 -> 90.
+  assert.equal(idleMinutes(prev, stop, { lunch: LUNCH, night: NIGHT }), 90);
+  assert.deepEqual(restsDuring(prev, stop, { lunch: LUNCH, night: NIGHT }), ['night']);
+});
+
+test('no rest windows: idle unchanged and no rest rows', () => {
+  const prev = { leaveAt: at('2026-12-09T10:50:00+07:00') };
+  const stop = { arriveAt: at('2026-12-09T14:00:00+07:00'), travelMin: 10 };
+  assert.equal(idleMinutes(prev, stop, {}), 180);
+  assert.deepEqual(restsDuring(prev, stop, {}), []);
+  assert.deepEqual(restsDuring(prev, stop, { lunch: null, night: null }), []);
 });
 
 test('dayChains lists diversity labels and stop counts per trip day', () => {

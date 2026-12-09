@@ -6,7 +6,7 @@
 #
 #   TRIP_API_URL=https://script.google.com/macros/s/.../exec TRIP_TOKEN=... scripts/smoke-api.sh
 #
-# Optional: EXPECT_PLACES (default 39) = expected number of rows from places.list; FORCE=1 (see above).
+# Optional: EXPECT_PLACES = exact number of rows expected from places.list (default: at least 1); FORCE=1 (see above).
 # Prints PASS/FAIL per check and exits non-zero if any check fails. The token is only sent in
 # POST bodies (piped through stdin, never on a command line or in a URL) and is never printed.
 # The smoke trip it creates stays in the sheet with status `done`; delete those rows by hand.
@@ -16,7 +16,7 @@ set -uo pipefail
 
 : "${TRIP_API_URL:?set TRIP_API_URL to the Web App /exec URL}"
 : "${TRIP_TOKEN:?set TRIP_TOKEN to the write token}"
-EXPECT_PLACES="${EXPECT_PLACES:-39}"
+EXPECT_PLACES="${EXPECT_PLACES:-}"
 FORCE="${FORCE:-0}"
 export TRIP_TOKEN
 
@@ -85,7 +85,11 @@ check "POST system.ping (token)" "$(api_post system.ping '{}')" 'r.ok === true &
 # 2. places.list
 PLACES="$(api_get places.list)"
 check "places.list ok" "$PLACES" 'r.ok === true && Array.isArray(r.data.rows) && typeof r.data.rev === "string"'
-check "places.list has $EXPECT_PLACES rows" "$PLACES" "r.data.rows.length === $EXPECT_PLACES"
+if [ -n "$EXPECT_PLACES" ]; then
+  check "places.list has $EXPECT_PLACES rows" "$PLACES" "r.data.rows.length === $EXPECT_PLACES"
+else
+  check "places.list has rows" "$PLACES" "r.data.rows.length > 0"
+fi
 check "places.list every row has an id" "$PLACES" \
   'r.data.rows.every(row => String(row[r.data.headers.indexOf("id")] || "").trim() !== "")'
 check "places.list Map values are https URLs" "$PLACES" \

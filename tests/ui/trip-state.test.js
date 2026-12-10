@@ -244,3 +244,31 @@ test('R20. shiftTail treats an unknown-hours place as closed outside 07:00-22:00
   day[0] = { ...day[0], actualDoneAt: '2026-12-10T10:00:00+07:00' };
   assert.equal(shiftTail(day, byId, {})[1].plannedArrive, '2026-12-10T10:20:00+07:00');
 });
+
+// v2 hotel rest (check-in 14:00 -> 17:00 on the arrival day and middle days), same rule as the planner.
+const HOTEL = { v: 2, checkIn: '14:00', checkOut: '12:00', wake: '08:00' };
+const TRIP = { startAt: '2026-12-09T09:30:00+07:00', endAt: '2026-12-11T15:00:00+07:00' };
+const hotelTail = (doneAt, day = '09') => [
+  stop(1, 'a', { plannedArrive: `2026-12-${day}T12:00:00+07:00`, plannedLeave: `2026-12-${day}T13:00:00+07:00`, actualDoneAt: `2026-12-${day}T${doneAt}:00+07:00` }),
+  stop(2, 'b', { plannedArrive: `2026-12-${day}T13:20:00+07:00`, plannedLeave: `2026-12-${day}T14:20:00+07:00` }),
+  stop(3, 'c', { plannedArrive: `2026-12-${day}T17:00:00+07:00`, plannedLeave: `2026-12-${day}T18:00:00+07:00` }),
+];
+
+test('shiftTail v2: a stop pushed into the hotel rest starts at rest end (arrival day)', () => {
+  // a done 13:50 -> b would arrive 14:10 (inside 14:00-17:00) -> 17:00-18:00; c 18:20-19:20.
+  assert.deepEqual(times(shiftTail(hotelTail('13:50'), placesById, HOTEL, TRIP)), [[1, '12:00', '13:00'], [2, '17:00', '18:00'], [3, '18:20', '19:20']]);
+});
+
+test('shiftTail v2: a stop starting before the rest may run into it (like the planner)', () => {
+  // a done 13:30 -> b 13:50-14:50 (stay crosses check-in); c 15:10 is inside the rest -> 17:00.
+  assert.deepEqual(times(shiftTail(hotelTail('13:30'), placesById, HOTEL, TRIP)), [[1, '12:00', '13:00'], [2, '13:50', '14:50'], [3, '17:00', '18:00']]);
+});
+
+test('shiftTail v2: middle days rest too; the leaving day does not', () => {
+  assert.deepEqual(times(shiftTail(hotelTail('13:50', '10'), placesById, HOTEL, TRIP)).map((t) => t[1]), ['12:00', '17:00', '18:20']);
+  assert.deepEqual(times(shiftTail(hotelTail('13:50', '11'), placesById, HOTEL, TRIP)).map((t) => t[1]), ['12:00', '14:10', '15:30']);
+});
+
+test('shiftTail v2 without trip dates or with v1 rest keeps the old behaviour', () => {
+  assert.deepEqual(times(shiftTail(hotelTail('13:50'), placesById, HOTEL)).map((t) => t[1]), ['12:00', '14:10', '15:30']);
+});

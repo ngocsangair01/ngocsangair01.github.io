@@ -6,6 +6,7 @@ import { plannableOpenAt, plannableNextOpenAt } from '../domain/opening-hours.js
 import { ApiError } from '../data/apps-script-client.js';
 import { isoVnOrString } from '../data/iso.js';
 import { isFillingPlace } from '../domain/kinds.js';
+import { buildRhythm, napEndAt } from '../domain/day-rhythm.js';
 
 const MIN_MS = 60000;
 const addMin = (t, min) => new Date(t.getTime() + min * MIN_MS);
@@ -101,12 +102,21 @@ export function applyReplace(state, afterSeq, stops) {
 /**
  * Display-only re-timing of the not-done stops from what actually happened (spec 7.5, ruling R18).
  * Starts at the last actualDoneAt (or the current stop's actualStartedAt); each stop arrives at the previous
- * leave + travel, moved out of rest windows and past closed hours, and leaves after its stay, cut at the next rest start.
+ * leave + travel, moved out of rest windows (v1) or the hotel rest (v2, needs trip {startAt, endAt}) and past
+ * closed hours, and leaves after its stay, cut at the next v1 rest start.
  * A stop never moves onto an earlier trip day than planned (the gap is a night, not free time).
  * Nothing is persisted, so every device derives the same times from the same sheet rows.
  */
-export function shiftTail(stops, placesById, rest) {
+export function shiftTail(stops, placesById, rest, trip = null) {
   const sorted = [...stops].sort(bySeq);
+  // v2 hotel rest depends on the trip dates; moved out of it like the planner (stays may run into it).
+  const start = trip ? new Date(trip.startAt) : null;
+  const end = trip ? new Date(trip.endAt) : null;
+  const rhythm = rest?.v === 2 && start && end && end > start ? buildRhythm({ startAt: start, endAt: end, rest }) : null;
+  const outOfRest = (t) => {
+    const v1 = restEndAt(rest, t) ?? t;
+    return rhythm ? napEndAt(rhythm, v1) ?? v1 : v1;
+  };
   const last = sorted.filter(isDone).at(-1) ?? null;
   const first = sorted.find((s) => !isDone(s));
   if (!first || (!last && !first.actualStartedAt)) return stops;
@@ -121,10 +131,10 @@ export function shiftTail(stops, placesById, rest) {
       arrive = new Date(s.actualStartedAt);
     } else {
       arrive = addMin(t, travelMinutes(coords(prev), coords(place)).minutes);
-      arrive = restEndAt(rest, arrive) ?? arrive;
+      arrive = outOfRest(arrive);
       if (place?.hours && plannableOpenAt(place.hours, arrive) === false) {
         arrive = plannableNextOpenAt(place.hours, arrive) ?? arrive; // wait for opening (R20 window too), as the planner does
-        arrive = restEndAt(rest, arrive) ?? arrive;
+        arrive = outOfRest(arrive);
       }
       const planned = new Date(s.plannedArrive);
       if (!Number.isNaN(planned.getTime()) && dayKeyOf(rest, arrive) < dayKeyOf(rest, planned)) arrive = planned;

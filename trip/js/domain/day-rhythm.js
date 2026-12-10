@@ -94,12 +94,20 @@ export function buildRhythm({ startAt, endAt, rest }) {
     const date = midnight(day0, n);
     const dayStart = n === 0 ? startAt : maxDate(startAt, timeOn(date, settings.wake));
     for (const spec of SLOTS) {
-      const [from, to] = cutByNaps(maxDate(timeOn(date, spec.from), dayStart), minDate(timeOn(date, spec.to), endAt), naps);
+      let start = maxDate(timeOn(date, spec.from), dayStart);
+      // Leaving day: lunch after checkout when checkout is inside or before its window.
+      if (spec.afterCheckout && n === lastDay && checkoutAt && checkoutAt <= timeOn(date, spec.to)) start = maxDate(start, checkoutAt);
+      const [from, to] = cutByNaps(start, minDate(timeOn(date, spec.to), endAt), naps);
       if ((to - from) / MIN_MS < SLOT_MIN_WINDOW_MIN) continue;
       slots.push({ ...spec, kinds: [...spec.kinds], day: n, from, to });
     }
   }
   return { slots, naps, checkinAt, checkoutAt, startAt, endAt, lastDay, dayIndexOf };
+}
+
+/** End of the hotel rest containing t, or null (a stop never starts inside one). */
+export function napEndAt(rhythm, t) {
+  return rhythm.naps.find((nap) => nap.from <= t && t < nap.to)?.to ?? null;
 }
 
 /**

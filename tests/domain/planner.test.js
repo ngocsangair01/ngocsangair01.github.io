@@ -135,6 +135,19 @@ test('(a) leaving day: breakfast, morning drink, lunch finished before 15:00', (
   assert.ok(day1.stops[0].arriveAt >= at(12, 8), 'breakfast after waking up');
 });
 
+test('(a) leaving day: lunch starts at or after checkout (trả phòng → ăn trưa)', () => {
+  for (const plan of run(SCENARIOS.arriveAndLeave)) {
+    const lunch = plan.days.find((d) => d.index === 1)?.stops.find((s) => s.slot === 'lunch');
+    if (lunch) assert.ok(lunch.arriveAt >= at(12, 12), `${plan.id}: lunch at ${lunch.arriveAt}`);
+  }
+  const day1 = run(SCENARIOS.arriveAndLeave)[0].days.find((d) => d.index === 1);
+  assert.ok(day1.stops.some((s) => s.slot === 'lunch'), 'leaving-day lunch kept');
+  // Checkout after the lunch window (14:00 > 13:30): lunch is not moved.
+  const late = run({ ...SCENARIOS.arriveAndLeave, endAt: at(12, 18), rest: { ...HOTEL, checkOut: '14:00' } })[0];
+  const lunch2 = late.days.find((d) => d.index === 1).stops.find((s) => s.slot === 'lunch');
+  assert.ok(lunch2 && lunch2.arriveAt < at(12, 14), String(lunch2?.arriveAt));
+});
+
 test('(b) meal-only places: consecutive meals are >= 120 minutes apart', () => {
   const cats = ['Bún', 'Bánh đa', 'Nem', 'Phở', 'Cơm', 'Lẩu'];
   const meals = cats.map((category, i) =>

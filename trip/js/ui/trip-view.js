@@ -162,7 +162,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
     const current = currentStop(state.stops);
     if (current && !after) {
       // Planned times follow the actual Bắt đầu / Kết thúc times (spec 7.5); display only.
-      const shown = shiftTail(state.stops, byId, restOf(state.trip)).find((s) => s.seq === current.seq);
+      const shown = shiftTail(state.stops, byId, restOf(state.trip), state.trip).find((s) => s.seq === current.seq);
       body.append(stopCard(shown));
       return;
     }

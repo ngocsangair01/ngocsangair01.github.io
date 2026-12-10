@@ -190,7 +190,7 @@ test('local trips repository: create, start, complete, replace, finish', async (
   await assert.rejects(repo.finish('other'), (e) => e.code === 'stale_trip');
   await repo.finish(tripId);
   assert.equal((await repo.getActive()).trip, null);
-  assert.ok(storage.getItem('trip.localTrip.v1'));
+  assert.ok(storage.getItem('trip.localTrips.v2'));
 });
 
 test('unauthorized keeps the item and calls onUnauthorized once per flush', async () => {

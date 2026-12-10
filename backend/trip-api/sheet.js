@@ -73,6 +73,22 @@ function setCells_(sheet, headers, index, values) {
   }
 }
 
+/**
+ * Appends the missing `wanted` header cells at the end of row 1 (nothing else is written) and returns the
+ * resulting headers. Used for the Trips `name` column, so no migration run is needed.
+ */
+function ensureHeaders_(sheet, headers, wanted) {
+  var add = missingHeaders_(headers, wanted);
+  if (!add.length) return headers;
+  var startCol = headers.length + 1;
+  var extra = startCol + add.length - 1 - sheet.getMaxColumns();
+  if (extra > 0) sheet.insertColumnsAfter(sheet.getMaxColumns(), extra);
+  var range = sheet.getRange(1, startCol, 1, add.length);
+  range.setNumberFormat('@');
+  range.setValues([add]);
+  return headers.concat(add);
+}
+
 /** Fills missing ids in the Places tab (call under the script lock). Returns how many were filled. */
 function fillMissingIds_(sheet) {
   var t = readTable_(sheet);

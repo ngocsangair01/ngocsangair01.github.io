@@ -58,7 +58,7 @@ test('non-JSON POST body yields ok:false without stack trace', () => {
 test('routes are registered by method with the expected auth', () => {
   const c = load();
   const auth = (m) => Object.fromEntries(Object.entries(c.ROUTES[m]).map(([k, r]) => [k, r.auth]));
-  assert.deepEqual(auth('GET'), { 'system.ping': false, 'places.list': false, 'trips.getActive': false });
+  assert.deepEqual(auth('GET'), { 'system.ping': false, 'places.list': false, 'trips.getActive': false, 'trips.list': false, 'trips.get': false });
   assert.deepEqual(auth('POST'), {
     'system.ping': true,
     'trips.create': true,
@@ -66,6 +66,9 @@ test('routes are registered by method with the expected auth', () => {
     'trips.completeStop': true,
     'trips.replaceRemainingStops': true,
     'trips.finish': true,
+    'trips.save': true,
+    'trips.activate': true,
+    'trips.delete': true,
     'setup.migrate': true,
   });
 });

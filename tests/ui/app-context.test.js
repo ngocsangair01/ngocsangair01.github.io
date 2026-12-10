@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAppContext } from '../../trip/js/app-context.js';
 import { PLACES_KEY } from '../../trip/js/data/places-repository.js';
-import { LOCAL_TRIP_KEY } from '../../trip/js/data/local-trips-repository.js';
+import { LOCAL_TRIPS_KEY } from '../../trip/js/data/local-trips-repository.js';
 import { DEMO_ROWS } from '../fixtures/hp-rows.js';
 import { memoryStorage } from '../data/helpers.js';
 
@@ -23,8 +23,8 @@ test('demo mode keeps its data under demo-prefixed keys', async () => {
   const { tripId } = await ctx.trips.create({ startAt: new Date(), endAt: new Date(Date.now() + 3600e3), rest: null, stops: [] });
   assert.ok(tripId);
   assert.equal(storage.getItem(PLACES_KEY), null);
-  assert.equal(storage.getItem(LOCAL_TRIP_KEY), null);
-  assert.notEqual(storage.getItem(`demo.${LOCAL_TRIP_KEY}`), null);
+  assert.equal(storage.getItem(LOCAL_TRIPS_KEY), null);
+  assert.notEqual(storage.getItem(`demo.${LOCAL_TRIPS_KEY}`), null);
   assert.equal((await ctx.trips.getActive()).trip.tripId, tripId);
 });
 

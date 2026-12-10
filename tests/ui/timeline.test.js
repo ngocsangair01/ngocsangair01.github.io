@@ -49,3 +49,20 @@ test('every marker kind has an icon', () => {
   assert.equal(MARKER_ICONS.sleep, '😴');
   assert.equal(MARKER_ICONS.arrive, '🚆');
 });
+
+test('a leaving day without stops still gets its own section for checkout and leave', () => {
+  const plan = {
+    days: [{ index: 0, stops: [stop('a', '10:30', '11:30'), stop('b', '19:00', '20:00', 10)] }],
+    markers: [
+      { ...marker('arrive', '09:30', 'Đến nơi'), day: 0 },
+      { ...marker('sleep', '20:00', 'Về ngủ'), day: 0 },
+      { ...marker('checkout', '12:00', 'Trả phòng', 12), day: 1 },
+      { ...marker('leave', '15:00', 'Lên đường về', 12), day: 1 },
+    ],
+  };
+  const sections = buildTimeline(plan);
+  assert.deepEqual(sections.map((x) => x.index), [0, 1]);
+  assert.deepEqual(kinds(sections[0].rows), ['m:arrive', 's:a', 'travel:10', 'idle:440', 's:b', 'm:sleep']);
+  assert.deepEqual(kinds(sections[1].rows), ['m:checkout', 'm:leave']);
+  assert.equal(sections[1].date.getDate(), 12);
+});

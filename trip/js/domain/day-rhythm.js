@@ -1,7 +1,7 @@
 // Day rhythm (spec 2026-12-10 "Nhịp ngày"): the concrete slots of a trip, the hotel rest periods and the
 // timeline markers. Trip day 0 runs from the arrival to the wake-up time of the next calendar day; every
 // later day runs from its wake-up time to the next one. Uses local time (Asia/Ho_Chi_Minh).
-import { SLOTS, DEFAULT_HOTEL, REST_END, SLOT_MIN_WINDOW_MIN } from './config.js';
+import { SLOTS, DEFAULT_HOTEL, REST_END, SLOT_MIN_WINDOW_MIN, ARRIVAL_MEAL_FROM } from './config.js';
 import { matchKind } from './kinds.js';
 
 const MIN_MS = 60000;
@@ -89,12 +89,15 @@ export function buildRhythm({ startAt, endAt, rest }) {
   const lastDay = dayIndexOf(endAt);
   const { checkinAt, checkoutAt, naps } = hotelPlan(settings, startAt, endAt, lastDay, day0);
 
+  const lateArrival = startAt.getHours() * 60 + startAt.getMinutes() >= toMinutes(ARRIVAL_MEAL_FROM);
   const slots = [];
   for (let n = 0; n <= lastDay; n++) {
     const date = midnight(day0, n);
     const dayStart = n === 0 ? startAt : maxDate(startAt, timeOn(date, settings.wake));
     for (const spec of SLOTS) {
-      let start = maxDate(timeOn(date, spec.from), dayStart);
+      const late = n === 0 && lateArrival;
+      if (late && spec.skipLateArrival) continue;
+      let start = late && spec.opensAtLateArrival ? startAt : maxDate(timeOn(date, spec.from), dayStart);
       // Leaving day: lunch after checkout when checkout is inside or before its window.
       if (spec.afterCheckout && n === lastDay && checkoutAt && checkoutAt <= timeOn(date, spec.to)) start = maxDate(start, checkoutAt);
       const [from, to] = cutByNaps(start, minDate(timeOn(date, spec.to), endAt), naps);
@@ -102,7 +105,9 @@ export function buildRhythm({ startAt, endAt, rest }) {
       slots.push({ ...spec, kinds: [...spec.kinds], day: n, from, to });
     }
   }
-  return { slots, naps, checkinAt, checkoutAt, startAt, endAt, lastDay, dayIndexOf };
+  // The leaving day after a night ends with lunch (ăn trưa → lên tàu); a day trip keeps its evening.
+  const leavingDay = lastDay >= 1 ? lastDay : null;
+  return { slots, naps, checkinAt, checkoutAt, startAt, endAt, lastDay, leavingDay, dayIndexOf };
 }
 
 /** End of the hotel rest containing t, or null (a stop never starts inside one). */
@@ -111,12 +116,12 @@ export function napEndAt(rhythm, t) {
 }
 
 /**
- * Timeline markers of one plan. stops: [{stop, day}] in order. fresh: the plan starts at the arrival
+ * Timeline markers ({at, kind, label, day}) of one plan. stops: [{stop, day}] in order. fresh: the plan starts at the arrival
  * (a re-planned tail has no arrival or check-in marker).
  */
 export function planMarkers(rhythm, stops, { fresh = true } = {}) {
   const out = [];
-  const add = (at, kind, labelKey = kind) => out.push({ at, kind, label: MARKER_LABELS[labelKey] });
+  const add = (at, kind, labelKey = kind, day = rhythm.dayIndexOf(at)) => out.push({ at, kind, label: MARKER_LABELS[labelKey], day });
   if (fresh) add(rhythm.startAt, 'arrive');
   if (fresh && rhythm.checkinAt) add(rhythm.checkinAt, 'checkin', rhythm.naps[0]?.first ? 'checkin' : 'checkin_only');
   for (const nap of rhythm.naps) {
@@ -126,7 +131,7 @@ export function planMarkers(rhythm, stops, { fresh = true } = {}) {
   if (rhythm.checkoutAt) add(rhythm.checkoutAt, 'checkout');
   const lastLeaveByDay = new Map();
   for (const { stop, day } of stops) lastLeaveByDay.set(day, stop.leaveAt);
-  for (const [day, leaveAt] of lastLeaveByDay) if (day < rhythm.lastDay) add(leaveAt, 'sleep');
+  for (const [day, leaveAt] of lastLeaveByDay) if (day < rhythm.lastDay) add(leaveAt, 'sleep', 'sleep', day);
   add(rhythm.endAt, 'leave');
   return out.sort((a, b) => a.at - b.at || MARKER_ORDER.indexOf(a.kind) - MARKER_ORDER.indexOf(b.kind));
 }

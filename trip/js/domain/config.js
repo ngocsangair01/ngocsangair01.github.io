@@ -30,11 +30,13 @@ export const SLOT_MIN_WINDOW_MIN = 45;
 // Day slots in order. from/to: arrival window ('24:30' = 00:30 next day). kinds: preference left to right.
 // main: counts toward the plan's primary ranking. repeat: stops allowed in the slot.
 // needs: the slot is only used when that slot was filled earlier the same day.
-// afterCheckout: on the leaving day, arrival is not before checkout (trả phòng → ăn trưa).
+// afterCheckout: on the leaving day, arrival is not before checkout (trả phòng → ăn trưa); when it is filled,
+// nothing more is planned that day (lên tàu). skipLateArrival: not used on the arrival day when arriving at or
+// after ARRIVAL_MEAL_FROM. opensAtLateArrival: on that day the window opens at the arrival time.
 export const SLOTS = [
-  { code: 'breakfast', label: 'Ăn sáng', from: '07:00', to: '10:00', kinds: ['breakfast', 'meal'], main: true, repeat: 1 },
-  { code: 'morning_drink', label: 'Cà phê sáng', from: '07:00', to: '11:30', kinds: ['drink'], main: false, repeat: 1, needs: 'breakfast' },
-  { code: 'lunch', label: 'Bữa trưa', from: '10:30', to: '13:30', kinds: ['meal'], main: true, repeat: 1, afterCheckout: true },
+  { code: 'breakfast', label: 'Ăn sáng', from: '07:00', to: '10:00', kinds: ['breakfast', 'meal'], main: true, repeat: 1, skipLateArrival: true },
+  { code: 'morning_drink', label: 'Cà phê sáng', from: '07:00', to: '11:30', kinds: ['drink'], main: false, repeat: 1, needs: 'breakfast', skipLateArrival: true },
+  { code: 'lunch', label: 'Bữa trưa', from: '10:30', to: '13:30', kinds: ['meal'], main: true, repeat: 1, afterCheckout: true, opensAtLateArrival: true },
   { code: 'afternoon', label: 'Ăn vặt / uống chiều', from: '12:00', to: '15:30', kinds: ['snack', 'drink'], main: false, repeat: 2 },
   { code: 'dinner', label: 'Bữa tối', from: '17:00', to: '20:00', kinds: ['meal'], main: true, repeat: 1 },
   { code: 'fun', label: 'Đi chơi', from: '19:00', to: '22:00', kinds: ['fun', 'drink', 'snack'], main: false, repeat: 1 },
@@ -46,3 +48,7 @@ export const KIND_RANK_STEP = 15;
 export const FILL_BONUS = 90;
 // Beam-ranking cost of passing over a main slot (non-main slots cost FILL_BONUS, the bonus they lose).
 export const MAIN_SKIP_COST = 300;
+// Leaving day: every stop ends at least this long before Giờ về.
+export const DEPART_BUFFER_MIN = 30;
+// Arriving at or after this time: the arrival day starts with a meal (no Ăn sáng / Cà phê sáng).
+export const ARRIVAL_MEAL_FROM = '08:30';

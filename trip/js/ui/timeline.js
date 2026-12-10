@@ -17,34 +17,46 @@ export const MARKER_ICONS = {
 /**
  * plan -> [{index, date, rows}] where rows are {type: 'stop', stop} | {type: 'marker', marker}
  * | {type: 'travel', min} | {type: 'idle', min}. A marker lands in the section of the stops before it
- * (e.g. "Về ngủ" closes its day); free time is only shown inside one day and when no marker splits the gap.
+ * (e.g. "Về ngủ" closes its day) unless it belongs to a later trip day without stops, which gets its own section;
+ * free time is only shown inside one day and when no marker splits the gap.
  */
 export function buildTimeline(plan) {
   const sections = [];
   const markers = [...(plan.markers ?? [])];
-  let rows = null;
-  const flush = (until) => {
-    while (markers.length && markers[0].at <= until) rows.push({ type: 'marker', marker: markers.shift() });
+  let current = null;
+  const open = (index, date) => {
+    current = { index, date, rows: [] };
+    sections.push(current);
+  };
+  // A marker of a later trip day (marker.day) than the current section opens that day's section, so a
+  // day without stops (e.g. a leaving day with only checkout and "Lên đường về") still has its heading.
+  const take = (marker) => {
+    if (!current || (marker.day != null && marker.day > current.index)) open(marker.day ?? 0, marker.at);
+    current.rows.push({ type: 'marker', marker });
+  };
+  const flush = (until, beforeDay = null) => {
+    const due = (m) => m.at <= until && (beforeDay === null || (m.day != null && m.day < beforeDay));
+    while (markers.length && due(markers[0])) take(markers.shift());
   };
   let prev = null;
   let prevDay = null;
   for (const day of plan.days) {
     if (prev) flush(prev.leaveAt);
-    rows = [];
-    sections.push({ index: day.index, date: day.stops[0]?.arriveAt ?? null, rows });
+    if (day.stops.length) flush(day.stops[0].arriveAt, day.index); // markers of days without stops in between
+    open(day.index, day.stops[0]?.arriveAt ?? null);
     for (const stop of day.stops) {
       const before = markers.length;
       flush(stop.arriveAt);
       if (prev) {
-        if (stop.travelMin > 0) rows.push({ type: 'travel', min: stop.travelMin });
+        if (stop.travelMin > 0) current.rows.push({ type: 'travel', min: stop.travelMin });
         const idle = idleMinutes(prev, stop);
-        if (prevDay === day.index && markers.length === before && idle >= MIN_IDLE_SHOWN) rows.push({ type: 'idle', min: idle });
+        if (prevDay === day.index && markers.length === before && idle >= MIN_IDLE_SHOWN) current.rows.push({ type: 'idle', min: idle });
       }
-      rows.push({ type: 'stop', stop });
+      current.rows.push({ type: 'stop', stop });
       prev = stop;
       prevDay = day.index;
     }
   }
-  if (rows) flush(new Date(8.64e15));
+  if (current) flush(new Date(8.64e15));
   return sections;
 }

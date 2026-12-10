@@ -42,11 +42,13 @@ const slotOf = (code) => SLOTS.find((s) => s.code === code);
 const isFilling = (stop) => FILLING_KINDS.includes(stop.kind);
 
 // The slot window contains the arrival (00:00–04:59 counts as the previous evening, e.g. 00:30 = 24:30).
-function inWindow(stop) {
+function inWindow(stop, startAt) {
   const slot = slotOf(stop.slot);
   let m = minuteOf(stop.arriveAt);
   if (m < 5 * 60) m += 1440;
-  return slot && m >= hhmm(slot.from) && m <= hhmm(slot.to);
+  // Arrival day from 08:30: lunch opens at the arrival time.
+  const from = slot.code === 'lunch' && stop.arriveAt.toDateString() === startAt.toDateString() && minuteOf(startAt) >= 8 * 60 + 30 ? minuteOf(startAt) : hhmm(slot.from);
+  return slot && m >= from && m <= hhmm(slot.to);
 }
 
 function assertInvariants(name, { startAt, endAt }, plans, { fresh = true } = {}) {
@@ -71,7 +73,7 @@ function assertInvariants(name, { startAt, endAt }, plans, { fresh = true } = {}
       assert.ok(!prev || stop.arriveAt >= prev.leaveAt, `${where}: not chronological`);
       assert.ok(stop.leaveAt > stop.arriveAt, `${where}: empty stay`);
       // (c) the slot window contains the arrival; slot, label and kind are consistent.
-      assert.ok(inWindow(stop), `${where}: arrival outside the ${stop.slot} window`);
+      assert.ok(inWindow(stop, startAt), `${where}: arrival outside the ${stop.slot} window`);
       assert.equal(stop.slotLabel, slotOf(stop.slot).label, `${where}: slotLabel`);
       assert.ok(slotOf(stop.slot).kinds.includes(stop.kind), `${where}: kind ${stop.kind}`);
       assert.ok(p.kinds.includes(stop.kind), `${where}: place is not ${stop.kind}`);
@@ -146,6 +148,50 @@ test('(a) leaving day: lunch starts at or after checkout (trả phòng → ăn t
   const late = run({ ...SCENARIOS.arriveAndLeave, endAt: at(12, 18), rest: { ...HOTEL, checkOut: '14:00' } })[0];
   const lunch2 = late.days.find((d) => d.index === 1).stops.find((s) => s.slot === 'lunch');
   assert.ok(lunch2 && lunch2.arriveAt < at(12, 14), String(lunch2?.arriveAt));
+});
+
+// ---- review fixes ----
+const lastDayStops = (plan) => plan.days.at(-1).stops;
+
+test('leaving day: nothing is scheduled after lunch; every stop leaves >= 30 min before Giờ về', () => {
+  for (const scenario of [SCENARIOS.arriveAndLeave, SCENARIOS.threeDays]) {
+    for (const plan of run(scenario)) {
+      const last = plan.days.find((d) => d.index === Math.max(...plan.days.map((x) => x.index)));
+      const i = last.stops.findIndex((s) => s.slot === 'lunch');
+      if (i !== -1) assert.equal(i, last.stops.length - 1, `${plan.id}: ${last.stops.map((s) => s.slot)}`);
+      for (const s of lastDayStops(plan)) assert.ok(s.leaveAt <= new Date(scenario.endAt - 30 * MIN), `${plan.id}: ${s.slot} leaves ${s.leaveAt}`);
+    }
+  }
+  assert.ok(run(SCENARIOS.arriveAndLeave)[0].days.at(-1).stops.some((s) => s.slot === 'lunch'));
+});
+
+test('a day trip keeps its evening (the after-lunch rule is for the leaving day after a night)', () => {
+  const slots = run(SCENARIOS.dayTrip)[0].days[0].stops.map((s) => s.slot);
+  assert.ok(slots.includes('dinner') && slots.includes('afternoon'), slots.join(','));
+});
+
+test('arrival at or after 08:30: no breakfast / morning drink on day 0, lunch opens at the arrival', () => {
+  const scenario = { startAt: at(11, 9), endAt: at(12, 15), rest: HOTEL };
+  const plans = run(scenario);
+  for (const plan of plans) {
+    const day0 = plan.days.find((d) => d.index === 0).stops.map((s) => s.slot);
+    assert.ok(!day0.includes('breakfast') && !day0.includes('morning_drink'), `${plan.id}: ${day0}`);
+  }
+  const [first] = allStops(plans[0]);
+  assert.equal(first.slot, 'lunch');
+  assert.ok(first.arriveAt < at(11, 10, 30), String(first.arriveAt));
+  assertInvariants('arrive0900', scenario, plans.map((p) => p)); // windows: lunch may start at 09:00
+});
+
+test('arrival before 08:30 keeps breakfast on day 0', () => {
+  const [plan] = run({ startAt: at(11, 8), endAt: at(12, 15), rest: HOTEL });
+  assert.equal(allStops(plan)[0].slot, 'breakfast');
+});
+
+test('markers carry their trip-day index', () => {
+  const [plan] = run(SCENARIOS.arriveAndLeave);
+  const dayOf = (kind) => plan.markers.find((m) => m.kind === kind).day;
+  assert.deepEqual(['arrive', 'checkin', 'rest_end', 'sleep', 'checkout', 'leave'].map(dayOf), [0, 0, 0, 0, 1, 1]);
 });
 
 test('(b) meal-only places: consecutive meals are >= 120 minutes apart', () => {

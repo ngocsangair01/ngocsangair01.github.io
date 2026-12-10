@@ -22,6 +22,7 @@ test('config exports the agreed constants', () => {
     REST_END: '17:00',
     SLOT_MIN_WINDOW_MIN: 45,
     KIND_RANK_STEP: 15, FILL_BONUS: 90, MAIN_SKIP_COST: 300,
+    DEPART_BUFFER_MIN: 30, ARRIVAL_MEAL_FROM: '08:30',
   });
   assert.deepEqual(SLOTS.map((s) => [s.code, s.label, s.from, s.to, s.kinds.join('/')]), [
     ['breakfast', 'Ăn sáng', '07:00', '10:00', 'breakfast/meal'],

@@ -105,6 +105,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
         endAt: new Date(state.trip.endAt),
         rest,
         lastMealAt: lastMealAt(state.stops, byId),
+        tripStartAt: validDate(state.trip.startAt),
       });
       await trips.replaceRemainingStops({ tripId: state.trip.tripId, afterSeq: last.seq, stops });
       state = applyReplace(state, last.seq, stops);

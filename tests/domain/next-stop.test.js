@@ -214,3 +214,25 @@ test('replanTail keeps the meal gap after a chosen meal', () => {
     if (['breakfast', 'meal', 'late'].includes(s.kind)) assert.ok(s.arriveAt - stops[0].leaveAt >= 120 * 60000, s.placeId);
   }
 });
+
+// Review fix 3: re-plans use the trip's real rhythm (checkout, hotel rest), `now` is only the search start.
+const TRIP = { tripStartAt: at(11, 9, 30), endAt: at(12, 15), rest: HOTEL };
+
+test('replanTail on the leaving day: lunch after checkout, nothing after lunch', () => {
+  const stops = replan({ ...TRIP, visitedIds: ['f-01'], usedKeysToday: ['Bánh mì'], chosenPlaceId: 'f-07', now: at(12, 8, 50), lastMealAt: at(12, 8, 45) });
+  assert.equal(stops[0].placeId, 'f-07');
+  const i = stops.findIndex((s) => s.slot === 'lunch');
+  assert.ok(i > 0, stops.map((s) => s.slot).join(','));
+  assert.ok(stops[i].arriveAt >= at(12, 12), String(stops[i].arriveAt));
+  assert.equal(i, stops.length - 1, stops.map((s) => s.slot).join(','));
+});
+
+test('replanTail on the arrival day keeps the hotel rest free (re-plan at 13:00 and 14:05)', () => {
+  for (const now of [at(11, 13), at(11, 14, 5)]) {
+    const stops = replan({ ...TRIP, visitedIds: ['f-09'], usedKeysToday: ['Nem'], chosenPlaceId: 'f-07', now, lastMealAt: at(11, 11, 30) });
+    for (const s of stops.slice(1)) {
+      const m = s.arriveAt.getHours() * 60 + s.arriveAt.getMinutes();
+      if (s.arriveAt.getDate() === 11) assert.ok(!(m >= 14 * 60 && m < 17 * 60), `${now}: ${s.slot} at ${s.arriveAt}`);
+    }
+  }
+});

@@ -1,6 +1,6 @@
 // Itinerary planner (spec 2026-12-10 "Nhịp ngày"): beam search over the day slots (breakfast, lunch, …),
 // filling each with an open place of a fitting kind, keeping meals 120 minutes apart and per-day diversity.
-import { NEAR_CLOSE_MIN, MEAL_GAP_MIN, FILLING_KINDS, KIND_RANK_STEP, FILL_BONUS, MAIN_SKIP_COST } from './config.js';
+import { NEAR_CLOSE_MIN, MEAL_GAP_MIN, DEPART_BUFFER_MIN, FILLING_KINDS, KIND_RANK_STEP, FILL_BONUS, MAIN_SKIP_COST } from './config.js';
 import { plannableOpenAt, minutesUntilClose, plannableNextOpenAt } from './opening-hours.js';
 import { travelMinutes } from './geo.js';
 import { matchKind } from './kinds.js';
@@ -25,6 +25,8 @@ function tryStop(state, place, slot, ctx) {
   const match = matchKind(place, slot.kinds);
   if (!match) return null;
   if (slot.needs && !state.filledByDay.get(slot.day)?.has(slot.needs)) return null;
+  // Leaving day: after lunch only the trip home is left.
+  if (slot.day === ctx.leavingDay && state.filledByDay.get(slot.day)?.has(ctx.endsDayCode)) return null;
   if (state.keysByDay.get(slot.day)?.has(place.diversityKey)) return null;
 
   const leg = state.last ? travelMinutes(coords(state.last), coords(place)) : { minutes: 0 };
@@ -57,7 +59,8 @@ function tryStop(state, place, slot, ctx) {
   if (open === null) warnings.push('unknown_hours');
   if (place.status === 'unverified') warnings.push('unverified');
   if (state.last && (!coords(state.last) || !coords(place))) warnings.push('no_coords');
-  if (diffMin(arrive, leave) < MIN_STAY_MIN || leave > ctx.endAt) return null;
+  const leaveBy = slot.day === ctx.lastDay ? ctx.departBy : ctx.endAt;
+  if (diffMin(arrive, leave) < MIN_STAY_MIN || leave > leaveBy) return null;
 
   // A slot stays empty rather than taking a poor candidate (spec: "không ép nhét").
   const cost = match.rank * KIND_RANK_STEP + leg.minutes + warnings.reduce((s, w) => s + PENALTY[w], 0);
@@ -162,17 +165,28 @@ function toPlan(state, rhythm, rank, fresh) {
 /**
  * Generate up to MAX_PLANS distinct itineraries.
  * rest: {v: 2, checkIn, checkOut, wake} (anything else = no hotel). from: continue after a place
- * ({placeId, at, visitedIds, usedKeysToday, lastMealAt}).
+ * ({placeId, at, visitedIds, usedKeysToday, lastMealAt}). tripStartAt: the trip's real start when re-planning
+ * from a later startAt, so days, checkout and the hotel rest match the trip.
  * @returns {Array<{id, signature, days: Array<{index, stops}>, markers, mainFilled, warningCount}>}
  */
-export function generatePlans({ places, startAt, endAt, rest = {}, rng = Math.random, from = null }) {
+export function generatePlans({ places, startAt, endAt, rest = {}, rng = Math.random, from = null, tripStartAt = null }) {
   if (!(startAt instanceof Date) || !(endAt instanceof Date) || Number.isNaN(startAt - endAt)) {
     throw new RangeError('generatePlans: startAt and endAt must be valid Dates');
   }
   if (endAt <= startAt) throw new RangeError('generatePlans: endAt must be after startAt');
 
-  const rhythm = buildRhythm({ startAt, endAt, rest });
-  const ctx = { slots: rhythm.slots, endAt, rng };
+  // A re-plan keeps the whole trip's rhythm (checkout, hotel rest); startAt is then only the search start.
+  const rhythmStart = tripStartAt && tripStartAt < startAt ? tripStartAt : startAt;
+  const rhythm = buildRhythm({ startAt: rhythmStart, endAt, rest });
+  const ctx = {
+    slots: rhythm.slots,
+    endAt,
+    rng,
+    lastDay: rhythm.lastDay,
+    leavingDay: rhythm.leavingDay,
+    endsDayCode: rhythm.slots.find((s) => s.afterCheckout)?.code ?? null,
+    departBy: addMin(endAt, -DEPART_BUFFER_MIN),
+  };
   const pool = places.filter((p) => p.status !== 'closed_permanently');
   const maxIterations = rhythm.slots.reduce((n, s) => n + s.repeat, 0) + 1;
 

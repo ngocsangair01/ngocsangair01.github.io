@@ -82,10 +82,10 @@ function chosenStop(chosen, last, now, rest) {
 
 /**
  * The user picked a non-planned place: the chosen place is the first stop, the rest is re-planned after it
- * with the day-rhythm planner. lastMealAt: end of the last "bữa no" before now (the chosen place counts when it is one).
+ * with the day-rhythm planner over the trip's real rhythm (tripStartAt..endAt; now is only the search start). lastMealAt: end of the last "bữa no" before now (the chosen place counts when it is one).
  * @returns {Stop[]} chosen stop followed by the top plan's remaining stops
  */
-export function replanTail({ places, visitedIds, usedKeysToday, chosenPlaceId, now, endAt, rest = {}, rng = Math.random, lastMealAt = null }) {
+export function replanTail({ places, visitedIds, usedKeysToday, chosenPlaceId, now, endAt, rest = {}, rng = Math.random, lastMealAt = null, tripStartAt = null }) {
   const chosen = places.find((p) => p.id === chosenPlaceId);
   if (!chosen) throw new RangeError(`replanTail: unknown place ${chosenPlaceId}`);
   const last = places.find((p) => p.id === visitedIds.at(-1)) ?? null;
@@ -95,6 +95,7 @@ export function replanTail({ places, visitedIds, usedKeysToday, chosenPlaceId, n
     plans = generatePlans({
       places,
       startAt: now,
+      tripStartAt,
       endAt,
       rest,
       rng,

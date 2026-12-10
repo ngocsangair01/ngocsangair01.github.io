@@ -7,6 +7,7 @@ import {
   usedKeysToday,
   parseCostK,
   restOf,
+  lastMealAt,
   applyStart,
   applyComplete,
   applyReplace,
@@ -68,6 +69,42 @@ test('usedKeysToday counts repeated categories and skips unknown places', () => 
     stop(3, 'gone', { actualDoneAt: '2026-12-09T11:00:00+07:00' }),
   ];
   assert.deepEqual(usedKeysToday(stops, byId, {}, at('2026-12-09T12:00:00+07:00')), ['Bún', 'Bún']);
+});
+
+test('usedKeysToday uses the v2 wake-up time as the day boundary', () => {
+  const byId = new Map([['a', { id: 'a', diversityKey: 'Bánh mì' }], ['b', { id: 'b', diversityKey: 'Bún' }]]);
+  const rest = { v: 2, checkIn: '14:00', checkOut: '12:00', wake: '09:00' };
+  const stops = [
+    stop(1, 'a', { actualDoneAt: '2026-12-09T00:30:00+07:00' }), // late snack -> previous trip day
+    stop(2, 'b', { actualDoneAt: '2026-12-09T09:30:00+07:00' }),
+  ];
+  assert.deepEqual(usedKeysToday(stops, byId, rest, at('2026-12-09T10:00:00+07:00')), ['Bún']);
+  assert.deepEqual(usedKeysToday(stops, byId, rest, at('2026-12-09T08:00:00+07:00')), ['Bánh mì']);
+});
+
+test('lastMealAt: end of the last done stop whose place is primarily a meal', () => {
+  const byId = new Map([
+    ['bun', { id: 'bun', kinds: ['meal'] }],
+    ['tra', { id: 'tra', kinds: ['drink'] }],
+    ['mi', { id: 'mi', kinds: ['breakfast', 'snack'] }],
+    ['old', { id: 'old', category: 'Nem' }], // mapped before v2: kinds inferred from the category
+  ]);
+  const stops = [
+    stop(1, 'mi', { actualDoneAt: '2026-12-09T08:30:00+07:00' }),
+    stop(2, 'bun', { actualDoneAt: '2026-12-09T12:00:00+07:00' }),
+    stop(3, 'tra', { actualDoneAt: '2026-12-09T13:30:00+07:00' }),
+    stop(4, 'bun2'),
+  ];
+  assert.deepEqual(lastMealAt(stops, byId), at('2026-12-09T12:00:00+07:00'));
+  assert.deepEqual(lastMealAt(stops.slice(0, 1), byId), at('2026-12-09T08:30:00+07:00'));
+  assert.deepEqual(lastMealAt([stop(1, 'old', { actualDoneAt: '2026-12-09T19:00:00+07:00' })], byId), at('2026-12-09T19:00:00+07:00'));
+  assert.equal(lastMealAt([stop(1, 'tra', { actualDoneAt: '2026-12-09T13:30:00+07:00' })], byId), null);
+  assert.equal(lastMealAt([], byId), null);
+});
+
+test('restOf keeps a v2 hotel rest as is', () => {
+  const rest = { v: 2, checkIn: '14:00', checkOut: '12:00', wake: '08:00' };
+  assert.deepEqual(restOf({ restWindows: JSON.stringify(rest) }), rest);
 });
 
 test('parseCostK: thousands to VND, empty skips, everything else is invalid', () => {

@@ -1,7 +1,8 @@
-// Screen [1] (spec 8): trip start/end and optional daily rest windows. State persists in trip.setup.v1.
+// Screen [1] (spec 8, v2 2026-12-10): arrival/leave times and the hotel (check-in, checkout, wake-up).
+// State persists in trip.setup.v1 (older saved lunch/night fields are ignored).
 import { el } from './dom.js';
 import { safeStorage, readJson, writeJson } from '../data/safe-storage.js';
-import { MIN_TRIP_MIN } from '../domain/config.js';
+import { MIN_TRIP_MIN, DEFAULT_HOTEL } from '../domain/config.js';
 
 export const SETUP_KEY = 'trip.setup.v1';
 
@@ -22,8 +23,7 @@ function defaultSetup(now = new Date()) {
   return {
     startAt: toLocalInput(start),
     endAt: toLocalInput(new Date(start.getTime() + DEFAULT_LENGTH_MS)),
-    lunch: { on: false, start: '12:00', end: '14:00' },
-    night: { on: false, start: '23:00', end: '07:00' },
+    hotel: { ...DEFAULT_HOTEL },
     seed: 1,
   };
 }
@@ -32,47 +32,47 @@ export function loadSetup(storage) {
   const saved = readJson(safeStorage(storage), SETUP_KEY);
   const base = defaultSetup();
   if (!saved || typeof saved !== 'object') return base;
-  return { ...base, ...saved, lunch: { ...base.lunch, ...saved.lunch }, night: { ...base.night, ...saved.night } };
+  const { lunch, night, ...rest } = saved; // v1 rest windows are replaced by the hotel settings
+  const hotel = saved.hotel && typeof saved.hotel === 'object' ? saved.hotel : {};
+  return { ...base, ...rest, hotel: { ...base.hotel, ...hotel } };
 }
 
 export const saveSetup = (storage, setup) => writeJson(safeStorage(storage), SETUP_KEY, setup);
 
-/** Setup -> {startAt, endAt, rest} for generatePlans / trips.create. */
+/** Setup -> {startAt, endAt, rest} for generatePlans / trips.create; rest is the v2 hotel value. */
 export function toPlanInput(setup) {
-  const rest = {};
-  for (const key of ['lunch', 'night']) {
-    if (setup[key].on) rest[key] = { start: setup[key].start, end: setup[key].end };
-  }
-  return { startAt: parseLocalInput(setup.startAt), endAt: parseLocalInput(setup.endAt), rest };
+  const { checkIn, checkOut, wake } = setup.hotel ?? DEFAULT_HOTEL;
+  return { startAt: parseLocalInput(setup.startAt), endAt: parseLocalInput(setup.endAt), rest: { v: 2, checkIn, checkOut, wake } };
 }
+
+const HHMM_RE = /^\d{2}:\d{2}$/;
 
 /** Setup -> error message for the form, or null when it can be planned. */
 export function validateSetup(setup) {
-  const { startAt, endAt } = toPlanInput(setup);
+  const { startAt, endAt, rest } = toPlanInput(setup);
   if (!startAt || !endAt) return 'Hãy chọn thời gian bắt đầu và kết thúc';
   if (endAt <= startAt) return 'Thời gian kết thúc phải sau thời gian bắt đầu';
   if (endAt - startAt < MIN_TRIP_MIN * 60000) return 'Khoảng thời gian quá ngắn';
-  for (const key of ['lunch', 'night']) {
-    if (setup[key].on && (!setup[key].start || !setup[key].end)) return 'Hãy chọn giờ nghỉ';
-  }
+  if (![rest.checkIn, rest.checkOut, rest.wake].every((t) => HHMM_RE.test(t ?? ''))) return 'Hãy chọn giờ nhận/trả phòng và giờ thức dậy';
   return null;
 }
 
-function restFieldset(key, label, value) {
-  const times = el(
-    'div',
-    { class: 'times', hidden: !value.on },
-    el('label', {}, 'Từ', el('input', { type: 'time', name: `${key}Start`, value: value.start, required: true })),
-    el('label', {}, 'Đến', el('input', { type: 'time', name: `${key}End`, value: value.end, required: true })),
+const timeField = (label, name, value) => el('label', {}, label, el('input', { type: 'time', name, value, required: true }));
+
+// The hotel block: collapsible, open by default.
+const hotelFieldset = (hotel) =>
+  el(
+    'details',
+    { class: 'hotel', open: true },
+    el('summary', {}, 'Khách sạn'),
+    el(
+      'div',
+      { class: 'times' },
+      timeField('Nhận phòng', 'checkIn', hotel.checkIn),
+      timeField('Trả phòng', 'checkOut', hotel.checkOut),
+      timeField('Thức dậy', 'wake', hotel.wake),
+    ),
   );
-  const toggle = el('input', { type: 'checkbox', name: `${key}On`, checked: value.on });
-  toggle.addEventListener('change', () => {
-    times.hidden = !toggle.checked;
-    for (const input of times.querySelectorAll('input')) input.disabled = !toggle.checked;
-  });
-  for (const input of times.querySelectorAll('input')) input.disabled = !value.on;
-  return el('fieldset', { class: 'rest' }, el('label', { class: 'check' }, toggle, label), times);
-}
 
 /** Render the setup form; onSubmit(setup) runs after validation and saving. */
 export function renderSetup(root, { storage, onSubmit }) {
@@ -81,18 +81,17 @@ export function renderSetup(root, { storage, onSubmit }) {
   const form = el(
     'form',
     { class: 'card setup', novalidate: true },
-    el('label', {}, 'Bắt đầu', el('input', { type: 'datetime-local', name: 'startAt', value: setup.startAt, required: true })),
-    el('label', {}, 'Kết thúc', el('input', { type: 'datetime-local', name: 'endAt', value: setup.endAt, required: true })),
-    restFieldset('lunch', 'Nghỉ trưa', setup.lunch),
-    restFieldset('night', 'Nghỉ đêm', setup.night),
+    el('label', {}, 'Giờ đến', el('input', { type: 'datetime-local', name: 'startAt', value: setup.startAt, required: true })),
+    el('label', {}, 'Giờ về', el('input', { type: 'datetime-local', name: 'endAt', value: setup.endAt, required: true })),
+    hotelFieldset(setup.hotel),
     error,
     el('button', { type: 'submit', class: 'primary' }, 'Gợi ý lịch trình'),
   );
 
   const read = () => {
     const f = form.elements;
-    const rest = (key) => ({ on: f[`${key}On`].checked, start: f[`${key}Start`].value, end: f[`${key}End`].value });
-    return { ...setup, startAt: f.startAt.value, endAt: f.endAt.value, lunch: rest('lunch'), night: rest('night') };
+    const hotel = { checkIn: f.checkIn.value, checkOut: f.checkOut.value, wake: f.wake.value };
+    return { ...setup, startAt: f.startAt.value, endAt: f.endAt.value, hotel };
   };
   const fail = (message) => {
     error.textContent = message;

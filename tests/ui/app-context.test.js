@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createAppContext } from '../../trip/js/app-context.js';
 import { PLACES_KEY } from '../../trip/js/data/places-repository.js';
 import { LOCAL_TRIP_KEY } from '../../trip/js/data/local-trips-repository.js';
-import { ROWS } from '../fixtures/sheet-v1-rows.js';
+import { DEMO_ROWS } from '../fixtures/hp-rows.js';
 import { memoryStorage } from '../data/helpers.js';
 
 test('demo mode: places come from the sheet fixture without any fetch', async () => {
@@ -12,7 +12,7 @@ test('demo mode: places come from the sheet fixture without any fetch', async ()
   assert.equal(ctx.demo, true);
   assert.equal(ctx.configured, true);
   const { places } = await ctx.places.refresh();
-  assert.equal(places.length, ROWS.length);
+  assert.equal(places.length, DEMO_ROWS.length); // edge-case rows + realistic v2 rows
   assert.equal(places[0].id, 'p-001');
 });
 

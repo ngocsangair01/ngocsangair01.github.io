@@ -14,7 +14,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 
 // The 7 headers of the live sheet (spec 5.3), before migration.
 const REAL_HEADERS = ['Danh mục', 'Địa chỉ', 'Must try', 'Thời gian (mở đóng cửa hàng ngày)', 'Map', 'Note', 'Thiệt hại (2 người)'];
-const MIGRATED_HEADERS = REAL_HEADERS.concat(['id', 'Ở lại (phút)', 'Trạng thái']);
+const MIGRATED_HEADERS = REAL_HEADERS.concat(['id', 'Ở lại (phút)', 'Trạng thái', 'Kiểu']);
 const NOTE = REAL_HEADERS.indexOf('Note');
 
 function realRow(address, note) {
@@ -43,19 +43,24 @@ test('migrationPlan_ treats the extra unverified note phrases as unverified, cas
   assert.deepEqual(plan.statusUpdates, notes.map((_, row) => ({ row, value: 'unverified' })));
 });
 
-test('migrationPlan_ adds exactly the 3 missing columns on the real headers', () => {
+test('migrationPlan_ adds exactly the 4 missing columns on the real headers', () => {
   const plan = plain(L.migrationPlan_(REAL_HEADERS, ROWS));
-  assert.deepEqual(plan.addHeaders, ['id', 'Ở lại (phút)', 'Trạng thái']);
+  assert.deepEqual(plan.addHeaders, ['id', 'Ở lại (phút)', 'Trạng thái', 'Kiểu']);
 });
 
 test('migrationPlan_ adds nothing on already-migrated headers', () => {
-  const rows = ROWS.map((r) => r.concat(['x', '', '']));
+  const rows = ROWS.map((r) => r.concat(['x', '', '', '']));
   assert.deepEqual(plain(L.migrationPlan_(MIGRATED_HEADERS, rows)).addHeaders, []);
 });
 
 test('migrationPlan_ only adds the columns that are missing', () => {
   const headers = REAL_HEADERS.concat(['id']);
-  assert.deepEqual(plain(L.migrationPlan_(headers, [])).addHeaders, ['Ở lại (phút)', 'Trạng thái']);
+  assert.deepEqual(plain(L.migrationPlan_(headers, [])).addHeaders, ['Ở lại (phút)', 'Trạng thái', 'Kiểu']);
+});
+
+test('migrationPlan_ adds only Kiểu to a v1-migrated sheet (v2, spec 2026-12-10)', () => {
+  const headers = REAL_HEADERS.concat(['id', 'Ở lại (phút)', 'Trạng thái']);
+  assert.deepEqual(plain(L.migrationPlan_(headers, [])).addHeaders, ['Kiểu']);
 });
 
 test('migrationPlan_ sets closed_permanently on An Đà and unverified on 15 Trần Nhật Duật', () => {

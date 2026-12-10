@@ -7,7 +7,8 @@ var PLACES_HEADER_STAY = 'Ở lại (phút)';
 var PLACES_HEADER_STATUS = 'Trạng thái';
 var PLACES_HEADER_NOTE = 'Note';
 var PLACES_HEADER_MAP = 'Map';
-var PLACES_ADDED_HEADERS = [PLACES_HEADER_ID, PLACES_HEADER_STAY, PLACES_HEADER_STATUS];
+var PLACES_HEADER_KIND = 'Kiểu';
+var PLACES_ADDED_HEADERS = [PLACES_HEADER_ID, PLACES_HEADER_STAY, PLACES_HEADER_STATUS, PLACES_HEADER_KIND];
 
 var TRIPS_SHEET = 'Trips';
 var TRIPS_HEADERS = ['tripId', 'createdAt', 'startAt', 'endAt', 'restWindows', 'status', 'updatedAt'];

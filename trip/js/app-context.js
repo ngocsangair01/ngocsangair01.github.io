@@ -19,8 +19,9 @@ const prefixedStorage = (storage, prefix) =>
   };
 
 async function demoClient() {
-  const { HEADERS, ROWS } = await import('../../tests/fixtures/sheet-v1-rows.js');
-  const data = { headers: HEADERS, rows: ROWS.map((r) => HEADERS.map((h) => r[h])), rev: 'demo' };
+  const { HEADERS } = await import('../../tests/fixtures/sheet-v1-rows.js');
+  const { DEMO_ROWS } = await import('../../tests/fixtures/hp-rows.js');
+  const data = { headers: HEADERS, rows: DEMO_ROWS.map((r) => HEADERS.map((h) => r[h])), rev: 'demo-v2' };
   return {
     async get(action) {
       if (action === 'places.list') return structuredClone(data);

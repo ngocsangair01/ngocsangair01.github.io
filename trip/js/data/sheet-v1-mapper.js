@@ -1,6 +1,7 @@
 import { parseHours } from '../domain/opening-hours.js';
 import { parseLatLng } from '../domain/geo.js';
-import { DEFAULT_STAY_MIN } from '../domain/config.js';
+import { DEFAULT_STAY_MIN, DEFAULT_STAY_BY_KIND } from '../domain/config.js';
+import { parseKinds, inferKinds } from '../domain/kinds.js';
 
 // The only place that knows the sheet's column layout.
 const COL = {
@@ -14,6 +15,7 @@ const COL = {
   id: 'id',
   stay: 'Ở lại (phút)',
   status: 'Trạng thái',
+  kind: 'Kiểu',
 };
 
 const STATUSES = ['active', 'closed_permanently', 'unverified'];
@@ -23,10 +25,24 @@ const OTHER_CATEGORY = 'Khác';
 
 const cell = (row, col) => String(row[col] ?? '').trim();
 
-function parseStay(raw) {
-  if (raw === '') return DEFAULT_STAY_MIN;
+// Invalid `Kiểu` parts already reported (one console.warn per value).
+const warnedKinds = new Set();
+
+function parseKindCell(raw, category) {
+  const { kinds, invalid } = parseKinds(raw);
+  for (const part of invalid) {
+    if (warnedKinds.has(part)) continue;
+    warnedKinds.add(part);
+    console.warn(`sheet-v1-mapper: unknown Kiểu "${part}", ignored`);
+  }
+  return kinds.length ? kinds : inferKinds(category);
+}
+
+function parseStay(raw, kinds) {
+  const fallback = DEFAULT_STAY_BY_KIND[kinds[0]] ?? DEFAULT_STAY_MIN;
+  if (raw === '') return fallback;
   const n = Number(raw);
-  if (!Number.isFinite(n)) return DEFAULT_STAY_MIN;
+  if (!Number.isFinite(n)) return fallback;
   return Math.min(MAX_STAY, Math.max(MIN_STAY, Math.round(n)));
 }
 
@@ -58,6 +74,7 @@ export function mapPlaces(rows) {
     const mapUrl = cell(row, COL.map) || null;
     const coords = parseLatLng(mapUrl);
     const isOther = category === OTHER_CATEGORY;
+    const kinds = parseKindCell(cell(row, COL.kind), category);
 
     places.push({
       id,
@@ -68,12 +85,13 @@ export function mapPlaces(rows) {
       lat: coords ? coords.lat : null,
       lng: coords ? coords.lng : null,
       hours: parseHours(cell(row, COL.hours)),
-      stayMinutes: parseStay(cell(row, COL.stay)),
+      stayMinutes: parseStay(cell(row, COL.stay), kinds),
       note: cell(row, COL.note),
       cost: cell(row, COL.cost) || null,
       status: parseStatus(cell(row, COL.status), id),
       diversityKey: isOther ? `${OTHER_CATEGORY}/${name}` : category,
       diversityLabel: isOther ? name : category,
+      kinds,
     });
   });
   return places;

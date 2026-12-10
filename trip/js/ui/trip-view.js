@@ -7,12 +7,17 @@ import { showToast } from './toast.js';
 import { askCost } from './cost-dialog.js';
 import { renderNextStops } from './next-stops-view.js';
 import { renderError } from './plans-view.js';
-import { currentStop, lastDoneStop, visitedIdsOf, usedKeysToday, restOf, shiftTail, applyStart, applyComplete, applyReplace } from './trip-state.js';
+import { currentStop, lastDoneStop, visitedIdsOf, usedKeysToday, restOf, lastMealAt, shiftTail, applyStart, applyComplete, applyReplace } from './trip-state.js';
 import { ApiError } from '../data/apps-script-client.js';
 import { isOpenAt, minutesUntilClose } from '../domain/opening-hours.js';
 import { rankNextStops, sameCategoryPrompt, replanTail } from '../domain/next-stop.js';
 
 const unknownPlace = (id) => ({ id, name: id, category: '', diversityKey: id, diversityLabel: id, address: '', mapUrl: null, lat: null, lng: null, hours: null, stayMinutes: 60, note: '', status: 'active' });
+
+const validDate = (value) => {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 
 const plannedRange = (stop) => {
   const from = new Date(stop.plannedArrive);
@@ -99,6 +104,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
         now: at,
         endAt: new Date(state.trip.endAt),
         rest,
+        lastMealAt: lastMealAt(state.stops, byId),
       });
       await trips.replaceRemainingStops({ tripId: state.trip.tripId, afterSeq: last.seq, stops });
       state = applyReplace(state, last.seq, stops);
@@ -166,7 +172,17 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
     const at = after?.at ?? now();
     const lastPlace = placeOf(last.placeId);
     body.append(el('p', { class: 'muted just-done' }, `Vừa xong: ${lastPlace.name || lastPlace.category}`));
-    const items = rankNextStops({ places, lastPlace, now: at, plannedNextId: current?.placeId ?? null, visitedIds: visitedIdsOf(state.stops) });
+    const items = rankNextStops({
+      places,
+      lastPlace,
+      now: at,
+      plannedNextId: current?.placeId ?? null,
+      visitedIds: visitedIdsOf(state.stops),
+      rest: restOf(state.trip),
+      tripStartAt: validDate(state.trip.startAt),
+      endAt: validDate(state.trip.endAt),
+      lastMealAt: lastMealAt(state.stops, byId),
+    });
     renderNextStops(body, { items, onChoose: (item) => guarded(() => choose(item, last, at)) });
   }
 

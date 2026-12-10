@@ -60,7 +60,7 @@ let plansMemo = { key: null, value: null };
 async function loadPlans() {
   const places = await loadPlaces();
   const setup = loadSetup(storage);
-  const key = JSON.stringify([setup.startAt, setup.endAt, setup.lunch, setup.night, setup.seed]);
+  const key = JSON.stringify([setup.startAt, setup.endAt, setup.hotel, setup.seed]);
   if (plansMemo.key !== key || plansMemo.places !== places) {
     const { startAt, endAt, rest } = toPlanInput(setup);
     const plans = startAt && endAt && endAt > startAt ? generatePlans({ places, startAt, endAt, rest, rng: mulberry32(setup.seed) }) : [];
@@ -107,7 +107,7 @@ function route() {
   const detail = /^#\/plan\/(.+)$/.exec(hash);
   if (hash === '#/plans') return renderPlans(view, { loadPlans, onRetry: route });
   if (detail) {
-    return renderPlanDetail(view, { planId: decodeURIComponent(detail[1]), loadPlans, trips: ctx.trips, rest: toPlanInput(loadSetup(storage)).rest, onApply: applyPlan, onRetry: route });
+    return renderPlanDetail(view, { planId: decodeURIComponent(detail[1]), loadPlans, trips: ctx.trips, onApply: applyPlan, onRetry: route });
   }
   if (hash === '#/trip') {
     const confirmToken = () => ensureToken({ demo: ctx.demo, ask: askToken });

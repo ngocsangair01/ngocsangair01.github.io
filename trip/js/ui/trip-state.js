@@ -5,6 +5,7 @@ import { travelMinutes } from '../domain/geo.js';
 import { plannableOpenAt, plannableNextOpenAt } from '../domain/opening-hours.js';
 import { ApiError } from '../data/apps-script-client.js';
 import { isoVnOrString } from '../data/iso.js';
+import { isFillingPlace } from '../domain/kinds.js';
 
 const MIN_MS = 60000;
 const addMin = (t, min) => new Date(t.getTime() + min * MIN_MS);
@@ -32,6 +33,15 @@ export function usedKeysToday(stops, placesById, rest, at) {
     .filter(Boolean);
 }
 
+/** actualDoneAt (Date) of the last done stop at a place that is primarily a meal, or null (spec v2 meal gap). */
+export function lastMealAt(stops, placesById) {
+  const meal = [...stops]
+    .sort(bySeq)
+    .filter((s) => isDone(s) && placesById.has(s.placeId) && isFillingPlace(placesById.get(s.placeId)))
+    .at(-1);
+  return meal ? new Date(meal.actualDoneAt) : null;
+}
+
 /** Cost typed in thousands ('120' -> 120000). Empty means skip (cost null); anything but digits is invalid. */
 export function parseCostK(text) {
   const value = String(text ?? '').trim();
@@ -41,7 +51,10 @@ export function parseCostK(text) {
   return Number.isSafeInteger(cost) ? { ok: true, cost } : { ok: false };
 }
 
-/** The trip's rest windows as an object ({} when none); tolerates the sheet's JSON string form. */
+/**
+ * The trip's rest value as an object ({} when none); tolerates the sheet's JSON string form.
+ * v1 trips hold {lunch, night} windows, v2 trips {v: 2, checkIn, checkOut, wake} (the planner reads v1 as no hotel).
+ */
 export function restOf(trip) {
   let rest = trip?.restWindows ?? null;
   if (typeof rest === 'string') {

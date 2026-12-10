@@ -1,7 +1,8 @@
 // Hand-built Place[] for planner tests. Ids and coordinates are fake (around Hải Phòng).
 import { parseHours } from '../../trip/js/domain/opening-hours.js';
+import { inferKinds } from '../../trip/js/domain/kinds.js';
 
-function place({ id, category, name, hours, lat = null, lng = null, stay = 60, status = 'active' }) {
+function place({ id, category, name, hours, lat = null, lng = null, stay = 60, status = 'active', kinds = inferKinds(category) }) {
   const isOther = category === 'Khác';
   return {
     id,
@@ -18,6 +19,7 @@ function place({ id, category, name, hours, lat = null, lng = null, stay = 60, s
     status,
     diversityKey: isOther ? `Khác/${name}` : category,
     diversityLabel: isOther ? name : category,
+    kinds,
   };
 }
 

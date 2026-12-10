@@ -6,7 +6,8 @@ import { PLACES, byId } from '../fixtures/places.js';
 
 // 2026-12-11 is a Friday.
 const at = (day, h, m = 0) => new Date(2026, 11, day, h, m);
-const GROUP_ORDER = ['planned', 'other_open', 'other_closed', 'same_category'];
+const GROUP_ORDER = ['planned', 'slot_match', 'other_open', 'other_closed', 'same_category'];
+const OPEN_GROUPS = ['slot_match', 'other_open'];
 const NO_REST = { lunch: null, night: null };
 
 const rank = (lastId, over = {}) =>
@@ -32,7 +33,7 @@ test('excludes visited places and the last place even if missing from visitedIds
   assert.ok(!ids.includes('f-01'));
 });
 
-test('group order is planned, other_open, other_closed, same_category; sorted by travelMin within group', () => {
+test('group order is planned, slot_match, other_open, other_closed, same_category; sorted by travelMin within group', () => {
   const items = rank('f-01', { plannedNextId: 'f-09' });
   assert.equal(items[0].group, 'planned');
   assert.equal(items[0].place.id, 'f-09');
@@ -50,9 +51,9 @@ test('group order is planned, other_open, other_closed, same_category; sorted by
 test('open vs closed is judged at arrival time', () => {
   const items = rank('f-01');
   const g = (id) => items.find((r) => r.place.id === id).group;
-  assert.equal(g('f-03'), 'other_open'); // 14:00-03:00
+  assert.ok(OPEN_GROUPS.includes(g('f-03'))); // 14:00-03:00
   assert.equal(g('f-04'), 'other_closed'); // 06:00-12:00
-  assert.equal(g('f-06'), 'other_open'); // unknown hours is not "closed"
+  assert.ok(OPEN_GROUPS.includes(g('f-06'))); // unknown hours is not "closed"
 });
 
 test('a planned stop with the same key as the last place stays planned', () => {
@@ -101,7 +102,7 @@ test('R20. an unknown-hours place counts as closed when arrival is outside 07:00
   const g = (now) => rank('f-01', { now }).find((r) => r.place.id === 'f-06').group;
   assert.equal(g(at(11, 23)), 'other_closed');
   assert.equal(g(at(12, 3)), 'other_closed');
-  assert.equal(g(at(11, 10)), 'other_open');
+  assert.ok(OPEN_GROUPS.includes(g(at(11, 10))));
 });
 
 test('sameCategoryPrompt text', () => {
@@ -149,4 +150,89 @@ test('replanTail flags warnings on the chosen stop', () => {
   const stops = replan({ chosenPlaceId: 'f-06' });
   assert.ok(stops[0].warnings.includes('unknown_hours'));
   assert.ok(stops[0].warnings.includes('no_coords'));
+});
+
+// ---- v2: slot-aware suggestions (spec 2026-12-10 "Trên đường") ----
+const HOTEL = { v: 2, checkIn: '14:00', checkOut: '12:00', wake: '08:00' };
+const rankV2 = (lastId, over = {}) =>
+  rankNextStops({
+    places: PLACES,
+    lastPlace: byId(lastId),
+    now: at(11, 16, 30),
+    plannedNextId: null,
+    visitedIds: [lastId],
+    rest: HOTEL,
+    tripStartAt: at(11, 9, 30),
+    endAt: at(12, 15),
+    lastMealAt: null,
+    ...over,
+  });
+
+test('(g) places fitting the next slot come first, labelled with the slot', () => {
+  const items = rankV2('f-08'); // after a drink at 16:30 the next slot is dinner (meal)
+  const slot = items.filter((i) => i.group === 'slot_match');
+  assert.ok(slot.length > 0);
+  for (const i of slot) {
+    assert.equal(i.slotLabel, 'Bữa tối');
+    assert.ok(i.place.kinds.includes('meal'), i.place.id);
+  }
+  assert.ok(items.findIndex((i) => i.group === 'slot_match') < items.findIndex((i) => i.group === 'other_open'));
+  assert.ok(slot.some((i) => i.place.id === 'f-11')); // bún tôm 15:00–00:30
+  assert.ok(!slot.some((i) => i.place.id === 'f-04')); // closed at arrival
+});
+
+test('(g) during the hotel rest the next slot is the one after it', () => {
+  const items = rankV2('f-08', { now: at(11, 14, 30) });
+  assert.ok(items.filter((i) => i.group === 'slot_match').every((i) => i.slotLabel === 'Bữa tối'));
+});
+
+test('(g) the slot the last place just served is skipped', () => {
+  const items = rankV2('f-09', { now: at(11, 12, 30), lastMealAt: at(11, 12, 30) }); // nem (meal) at lunch
+  const slot = items.filter((i) => i.group === 'slot_match');
+  assert.ok(slot.length > 0);
+  for (const i of slot) assert.equal(i.slotLabel, 'Ăn vặt / uống chiều');
+});
+
+test('(g) meal-only places within 120 minutes of the last meal are labelled early and ranked after the rest of their group', () => {
+  const items = rankV2('f-08', { lastMealAt: at(11, 15, 30) });
+  const early = items.filter((i) => i.early);
+  assert.ok(early.some((i) => i.place.id === 'f-11'));
+  for (const i of early) assert.ok(i.place.kinds.every((k) => ['breakfast', 'meal', 'late'].includes(k)), i.place.id);
+  assert.ok(!items.find((i) => i.place.id === 'f-01').early, 'bánh mì can be a snack');
+  for (const group of GROUP_ORDER) {
+    const flags = items.filter((i) => i.group === group).map((i) => i.early);
+    assert.deepEqual(flags, [...flags].sort((a, b) => a - b), group);
+  }
+  const later = rankV2('f-08', { lastMealAt: at(11, 14) });
+  assert.ok(!later.some((i) => i.early), '150 minutes later nothing is early');
+});
+
+test('replanTail keeps the meal gap after a chosen meal', () => {
+  const stops = replan({ chosenPlaceId: 'f-09', now: at(11, 12), rest: HOTEL, endAt: at(11, 23) });
+  assert.equal(stops[0].placeId, 'f-09');
+  for (const s of stops.slice(1)) {
+    if (['breakfast', 'meal', 'late'].includes(s.kind)) assert.ok(s.arriveAt - stops[0].leaveAt >= 120 * 60000, s.placeId);
+  }
+});
+
+// Review fix 3: re-plans use the trip's real rhythm (checkout, hotel rest), `now` is only the search start.
+const TRIP = { tripStartAt: at(11, 9, 30), endAt: at(12, 15), rest: HOTEL };
+
+test('replanTail on the leaving day: lunch after checkout, nothing after lunch', () => {
+  const stops = replan({ ...TRIP, visitedIds: ['f-01'], usedKeysToday: ['Bánh mì'], chosenPlaceId: 'f-07', now: at(12, 8, 50), lastMealAt: at(12, 8, 45) });
+  assert.equal(stops[0].placeId, 'f-07');
+  const i = stops.findIndex((s) => s.slot === 'lunch');
+  assert.ok(i > 0, stops.map((s) => s.slot).join(','));
+  assert.ok(stops[i].arriveAt >= at(12, 12), String(stops[i].arriveAt));
+  assert.equal(i, stops.length - 1, stops.map((s) => s.slot).join(','));
+});
+
+test('replanTail on the arrival day keeps the hotel rest free (re-plan at 13:00 and 14:05)', () => {
+  for (const now of [at(11, 13), at(11, 14, 5)]) {
+    const stops = replan({ ...TRIP, visitedIds: ['f-09'], usedKeysToday: ['Nem'], chosenPlaceId: 'f-07', now, lastMealAt: at(11, 11, 30) });
+    for (const s of stops.slice(1)) {
+      const m = s.arriveAt.getHours() * 60 + s.arriveAt.getMinutes();
+      if (s.arriveAt.getDate() === 11) assert.ok(!(m >= 14 * 60 && m < 17 * 60), `${now}: ${s.slot} at ${s.arriveAt}`);
+    }
+  }
 });

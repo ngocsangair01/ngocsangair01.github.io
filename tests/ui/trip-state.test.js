@@ -7,6 +7,7 @@ import {
   usedKeysToday,
   parseCostK,
   restOf,
+  lastMealAt,
   applyStart,
   applyComplete,
   applyReplace,
@@ -68,6 +69,42 @@ test('usedKeysToday counts repeated categories and skips unknown places', () => 
     stop(3, 'gone', { actualDoneAt: '2026-12-09T11:00:00+07:00' }),
   ];
   assert.deepEqual(usedKeysToday(stops, byId, {}, at('2026-12-09T12:00:00+07:00')), ['Bún', 'Bún']);
+});
+
+test('usedKeysToday uses the v2 wake-up time as the day boundary', () => {
+  const byId = new Map([['a', { id: 'a', diversityKey: 'Bánh mì' }], ['b', { id: 'b', diversityKey: 'Bún' }]]);
+  const rest = { v: 2, checkIn: '14:00', checkOut: '12:00', wake: '09:00' };
+  const stops = [
+    stop(1, 'a', { actualDoneAt: '2026-12-09T00:30:00+07:00' }), // late snack -> previous trip day
+    stop(2, 'b', { actualDoneAt: '2026-12-09T09:30:00+07:00' }),
+  ];
+  assert.deepEqual(usedKeysToday(stops, byId, rest, at('2026-12-09T10:00:00+07:00')), ['Bún']);
+  assert.deepEqual(usedKeysToday(stops, byId, rest, at('2026-12-09T08:00:00+07:00')), ['Bánh mì']);
+});
+
+test('lastMealAt: end of the last done stop whose place is primarily a meal', () => {
+  const byId = new Map([
+    ['bun', { id: 'bun', kinds: ['meal'] }],
+    ['tra', { id: 'tra', kinds: ['drink'] }],
+    ['mi', { id: 'mi', kinds: ['breakfast', 'snack'] }],
+    ['old', { id: 'old', category: 'Nem' }], // mapped before v2: kinds inferred from the category
+  ]);
+  const stops = [
+    stop(1, 'mi', { actualDoneAt: '2026-12-09T08:30:00+07:00' }),
+    stop(2, 'bun', { actualDoneAt: '2026-12-09T12:00:00+07:00' }),
+    stop(3, 'tra', { actualDoneAt: '2026-12-09T13:30:00+07:00' }),
+    stop(4, 'bun2'),
+  ];
+  assert.deepEqual(lastMealAt(stops, byId), at('2026-12-09T12:00:00+07:00'));
+  assert.deepEqual(lastMealAt(stops.slice(0, 1), byId), at('2026-12-09T08:30:00+07:00'));
+  assert.deepEqual(lastMealAt([stop(1, 'old', { actualDoneAt: '2026-12-09T19:00:00+07:00' })], byId), at('2026-12-09T19:00:00+07:00'));
+  assert.equal(lastMealAt([stop(1, 'tra', { actualDoneAt: '2026-12-09T13:30:00+07:00' })], byId), null);
+  assert.equal(lastMealAt([], byId), null);
+});
+
+test('restOf keeps a v2 hotel rest as is', () => {
+  const rest = { v: 2, checkIn: '14:00', checkOut: '12:00', wake: '08:00' };
+  assert.deepEqual(restOf({ restWindows: JSON.stringify(rest) }), rest);
 });
 
 test('parseCostK: thousands to VND, empty skips, everything else is invalid', () => {
@@ -206,4 +243,32 @@ test('R20. shiftTail treats an unknown-hours place as closed outside 07:00-22:00
   const day = [stops[0], stop(2, 'b', { plannedArrive: '2026-12-10T10:00:00+07:00', plannedLeave: '2026-12-10T11:00:00+07:00' })];
   day[0] = { ...day[0], actualDoneAt: '2026-12-10T10:00:00+07:00' };
   assert.equal(shiftTail(day, byId, {})[1].plannedArrive, '2026-12-10T10:20:00+07:00');
+});
+
+// v2 hotel rest (check-in 14:00 -> 17:00 on the arrival day and middle days), same rule as the planner.
+const HOTEL = { v: 2, checkIn: '14:00', checkOut: '12:00', wake: '08:00' };
+const TRIP = { startAt: '2026-12-09T09:30:00+07:00', endAt: '2026-12-11T15:00:00+07:00' };
+const hotelTail = (doneAt, day = '09') => [
+  stop(1, 'a', { plannedArrive: `2026-12-${day}T12:00:00+07:00`, plannedLeave: `2026-12-${day}T13:00:00+07:00`, actualDoneAt: `2026-12-${day}T${doneAt}:00+07:00` }),
+  stop(2, 'b', { plannedArrive: `2026-12-${day}T13:20:00+07:00`, plannedLeave: `2026-12-${day}T14:20:00+07:00` }),
+  stop(3, 'c', { plannedArrive: `2026-12-${day}T17:00:00+07:00`, plannedLeave: `2026-12-${day}T18:00:00+07:00` }),
+];
+
+test('shiftTail v2: a stop pushed into the hotel rest starts at rest end (arrival day)', () => {
+  // a done 13:50 -> b would arrive 14:10 (inside 14:00-17:00) -> 17:00-18:00; c 18:20-19:20.
+  assert.deepEqual(times(shiftTail(hotelTail('13:50'), placesById, HOTEL, TRIP)), [[1, '12:00', '13:00'], [2, '17:00', '18:00'], [3, '18:20', '19:20']]);
+});
+
+test('shiftTail v2: a stop starting before the rest may run into it (like the planner)', () => {
+  // a done 13:30 -> b 13:50-14:50 (stay crosses check-in); c 15:10 is inside the rest -> 17:00.
+  assert.deepEqual(times(shiftTail(hotelTail('13:30'), placesById, HOTEL, TRIP)), [[1, '12:00', '13:00'], [2, '13:50', '14:50'], [3, '17:00', '18:00']]);
+});
+
+test('shiftTail v2: middle days rest too; the leaving day does not', () => {
+  assert.deepEqual(times(shiftTail(hotelTail('13:50', '10'), placesById, HOTEL, TRIP)).map((t) => t[1]), ['12:00', '17:00', '18:20']);
+  assert.deepEqual(times(shiftTail(hotelTail('13:50', '11'), placesById, HOTEL, TRIP)).map((t) => t[1]), ['12:00', '14:10', '15:30']);
+});
+
+test('shiftTail v2 without trip dates or with v1 rest keeps the old behaviour', () => {
+  assert.deepEqual(times(shiftTail(hotelTail('13:50'), placesById, HOTEL)).map((t) => t[1]), ['12:00', '14:10', '15:30']);
 });

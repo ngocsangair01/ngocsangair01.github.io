@@ -5,6 +5,8 @@ import { travelMinutes } from '../domain/geo.js';
 import { plannableOpenAt, plannableNextOpenAt } from '../domain/opening-hours.js';
 import { ApiError } from '../data/apps-script-client.js';
 import { isoVnOrString } from '../data/iso.js';
+import { isFillingPlace } from '../domain/kinds.js';
+import { buildRhythm, napEndAt } from '../domain/day-rhythm.js';
 
 const MIN_MS = 60000;
 const addMin = (t, min) => new Date(t.getTime() + min * MIN_MS);
@@ -32,6 +34,15 @@ export function usedKeysToday(stops, placesById, rest, at) {
     .filter(Boolean);
 }
 
+/** actualDoneAt (Date) of the last done stop at a place that is primarily a meal, or null (spec v2 meal gap). */
+export function lastMealAt(stops, placesById) {
+  const meal = [...stops]
+    .sort(bySeq)
+    .filter((s) => isDone(s) && placesById.has(s.placeId) && isFillingPlace(placesById.get(s.placeId)))
+    .at(-1);
+  return meal ? new Date(meal.actualDoneAt) : null;
+}
+
 /** Cost typed in thousands ('120' -> 120000). Empty means skip (cost null); anything but digits is invalid. */
 export function parseCostK(text) {
   const value = String(text ?? '').trim();
@@ -41,7 +52,10 @@ export function parseCostK(text) {
   return Number.isSafeInteger(cost) ? { ok: true, cost } : { ok: false };
 }
 
-/** The trip's rest windows as an object ({} when none); tolerates the sheet's JSON string form. */
+/**
+ * The trip's rest value as an object ({} when none); tolerates the sheet's JSON string form.
+ * v1 trips hold {lunch, night} windows, v2 trips {v: 2, checkIn, checkOut, wake} (the planner reads v1 as no hotel).
+ */
 export function restOf(trip) {
   let rest = trip?.restWindows ?? null;
   if (typeof rest === 'string') {
@@ -88,12 +102,21 @@ export function applyReplace(state, afterSeq, stops) {
 /**
  * Display-only re-timing of the not-done stops from what actually happened (spec 7.5, ruling R18).
  * Starts at the last actualDoneAt (or the current stop's actualStartedAt); each stop arrives at the previous
- * leave + travel, moved out of rest windows and past closed hours, and leaves after its stay, cut at the next rest start.
+ * leave + travel, moved out of rest windows (v1) or the hotel rest (v2, needs trip {startAt, endAt}) and past
+ * closed hours, and leaves after its stay, cut at the next v1 rest start.
  * A stop never moves onto an earlier trip day than planned (the gap is a night, not free time).
  * Nothing is persisted, so every device derives the same times from the same sheet rows.
  */
-export function shiftTail(stops, placesById, rest) {
+export function shiftTail(stops, placesById, rest, trip = null) {
   const sorted = [...stops].sort(bySeq);
+  // v2 hotel rest depends on the trip dates; moved out of it like the planner (stays may run into it).
+  const start = trip ? new Date(trip.startAt) : null;
+  const end = trip ? new Date(trip.endAt) : null;
+  const rhythm = rest?.v === 2 && start && end && end > start ? buildRhythm({ startAt: start, endAt: end, rest }) : null;
+  const outOfRest = (t) => {
+    const v1 = restEndAt(rest, t) ?? t;
+    return rhythm ? napEndAt(rhythm, v1) ?? v1 : v1;
+  };
   const last = sorted.filter(isDone).at(-1) ?? null;
   const first = sorted.find((s) => !isDone(s));
   if (!first || (!last && !first.actualStartedAt)) return stops;
@@ -108,10 +131,10 @@ export function shiftTail(stops, placesById, rest) {
       arrive = new Date(s.actualStartedAt);
     } else {
       arrive = addMin(t, travelMinutes(coords(prev), coords(place)).minutes);
-      arrive = restEndAt(rest, arrive) ?? arrive;
+      arrive = outOfRest(arrive);
       if (place?.hours && plannableOpenAt(place.hours, arrive) === false) {
         arrive = plannableNextOpenAt(place.hours, arrive) ?? arrive; // wait for opening (R20 window too), as the planner does
-        arrive = restEndAt(rest, arrive) ?? arrive;
+        arrive = outOfRest(arrive);
       }
       const planned = new Date(s.plannedArrive);
       if (!Number.isNaN(planned.getTime()) && dayKeyOf(rest, arrive) < dayKeyOf(rest, planned)) arrive = planned;

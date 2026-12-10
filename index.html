@@ -4,16 +4,32 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FBF7F2">
   <title>Công cụ của Ngọc</title>
+  <!-- Apply a saved light/dark choice before first paint (no theme flash). Key: ui.theme (JSON). -->
+  <script>try{var t=JSON.parse(localStorage.getItem('ui.theme'));if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.querySelector('meta[name="theme-color"]').content=t==='dark'?'#14161B':'#FBF7F2'}}catch(e){}</script>
   <link rel="stylesheet" href="/shared/base.css">
+  <script type="module">
+    import { mountThemeToggle } from '/trip/js/ui/theme.js';
+    let storage = null;
+    try { storage = localStorage; } catch {}
+    mountThemeToggle(document.getElementById('theme-toggle'), { storage });
+  </script>
 </head>
 <body>
   <main>
-    <h1>Công cụ</h1>
+    <header class="hub-head">
+      <h1>Công cụ</h1>
+      <button id="theme-toggle" class="theme-toggle" type="button" hidden></button>
+    </header>
     <p class="muted">Một số công cụ nhỏ dùng hằng ngày.</p>
-    <a class="card" href="/trip/">
-      <h2>Gợi ý lịch trình</h2>
-      <p>Lên kế hoạch chuyến đi trong ngày ngay trên điện thoại.</p>
+    <a class="card hub-card" href="/trip/">
+      <span class="tile" aria-hidden="true">🧭</span>
+      <div>
+        <h2>Gợi ý lịch trình</h2>
+        <p>Lên kế hoạch chuyến đi trong ngày ngay trên điện thoại.</p>
+      </div>
+      <span class="go" aria-hidden="true">›</span>
     </a>
   </main>
 </body>

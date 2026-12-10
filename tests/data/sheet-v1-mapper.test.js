@@ -60,9 +60,9 @@ test('first row with empty category yields empty string, no throw', () => {
 
 test('stayMinutes: default, parse, invalid, clamp', () => {
   stubWarn();
-  assert.equal(one({ [H.stay]: '' }).stayMinutes, 60);
+  assert.equal(one({ [H.category]: 'Bún', [H.stay]: '' }).stayMinutes, 60);
   assert.equal(one({ [H.stay]: '90' }).stayMinutes, 90);
-  assert.equal(one({ [H.stay]: 'abc' }).stayMinutes, 60);
+  assert.equal(one({ [H.category]: 'Bún', [H.stay]: 'abc' }).stayMinutes, 60);
   assert.equal(one({ [H.stay]: '10' }).stayMinutes, 30);
   assert.equal(one({ [H.stay]: '300' }).stayMinutes, 120);
   assert.equal(warn.mock.callCount(), 0);
@@ -112,4 +112,67 @@ test('missing Note/cost keys tolerated', () => {
   assert.equal(p.cost, null);
   assert.equal(p.category, '');
   assert.equal(warn.mock.callCount(), 0);
+});
+
+// ---- v2: `Kiểu` column (spec 2026-12-10 "Dữ liệu") ----
+
+test('Kiểu: comma list, case/space-insensitive, NFC-normalised, deduplicated', () => {
+  stubWarn();
+  assert.deepEqual(one({ [H.kind]: 'Ăn sáng, Ăn vặt' }).kinds, ['breakfast', 'snack']);
+  assert.deepEqual(one({ [H.kind]: ' bữa  no ,ĂN ĐÊM' }).kinds, ['meal', 'late']);
+  assert.deepEqual(one({ [H.kind]: 'Đồ uống'.normalize('NFD') + ',vui chơi' }).kinds, ['drink', 'fun']);
+  assert.deepEqual(one({ [H.kind]: 'Bữa no, bữa no' }).kinds, ['meal']);
+  assert.equal(warn.mock.callCount(), 0);
+});
+
+test('Kiểu: invalid parts are dropped with one warning per value', () => {
+  stubWarn();
+  assert.deepEqual(one({ [H.kind]: 'Ăn vặt, lẩu-test-1' }).kinds, ['snack']);
+  assert.deepEqual(one({ [H.kind]: 'Ăn vặt, lẩu-test-1' }).kinds, ['snack']);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /lẩu-test-1/);
+});
+
+test('Kiểu: empty (or only invalid) is inferred from Danh mục', () => {
+  stubWarn();
+  const kinds = (category, kind = '') => one({ [H.category]: category, [H.kind]: kind }).kinds;
+  assert.deepEqual(kinds('Bún'), ['meal']);
+  assert.deepEqual(kinds('Bánh đa'), ['meal']);
+  assert.deepEqual(kinds('Nem'), ['meal']);
+  assert.deepEqual(kinds('Bánh mì'), ['breakfast', 'snack']);
+  assert.deepEqual(kinds('Nước'), ['drink']);
+  assert.deepEqual(kinds('Bánh bèo'), ['snack']);
+  assert.deepEqual(kinds('Khác'), ['snack']);
+  assert.deepEqual(kinds('khác'), ['snack']);
+  assert.deepEqual(kinds('Kem'), ['snack']); // unknown category
+  assert.deepEqual(kinds('Nước', 'xyz-test-2'), ['drink']);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+test('Kiểu: rows without the column still map (inferred)', () => {
+  stubWarn();
+  const [p] = mapPlaces([{ id: 'z', 'Danh mục': 'Nước', 'Must try': 'trà' }]);
+  assert.deepEqual(p.kinds, ['drink']);
+  assert.equal(p.stayMinutes, 90);
+});
+
+test('stay default follows the primary kind; a number in the cell still wins', () => {
+  stubWarn();
+  const stay = (kind, s = '') => one({ [H.kind]: kind, [H.stay]: s }).stayMinutes;
+  assert.equal(stay('Ăn sáng, Bữa no'), 45);
+  assert.equal(stay('Bữa no'), 60);
+  assert.equal(stay('Ăn vặt'), 30);
+  assert.equal(stay('Đồ uống'), 90);
+  assert.equal(stay('Vui chơi'), 120);
+  assert.equal(stay('Ăn đêm'), 45);
+  assert.equal(stay('Ăn đêm', '100'), 100);
+  assert.equal(stay('Vui chơi', '300'), 120);
+});
+
+test('the demo fixture rows carry kinds', () => {
+  stubWarn();
+  const ps = mapPlaces(ROWS);
+  assert.deepEqual(ps[0].kinds, ['breakfast', 'snack']);
+  assert.deepEqual(ps[2].kinds, ['meal', 'late']);
+  assert.deepEqual(ps[1].kinds, ['breakfast', 'snack']); // empty cell, inherited category Bánh mì
 });

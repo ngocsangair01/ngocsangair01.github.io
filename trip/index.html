@@ -2,9 +2,12 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FBF7F2">
   <title>Gợi ý lịch trình</title>
+  <!-- Apply a saved light/dark choice before first paint (no theme flash). Key: ui.theme (JSON). -->
+  <script>try{var t=JSON.parse(localStorage.getItem('ui.theme'));if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.querySelector('meta[name="theme-color"]').content=t==='dark'?'#14161B':'#FBF7F2'}}catch(e){}</script>
   <link rel="stylesheet" href="/shared/base.css">
   <link rel="stylesheet" href="css/trip.css">
   <script type="module" src="js/app.js"></script>
@@ -12,8 +15,9 @@
 <body>
   <main>
     <header class="app-header">
-      <h1>Gợi ý lịch trình</h1>
+      <h1 class="brand"><span class="brand-mark" aria-hidden="true">🧭</span>Gợi ý lịch trình</h1>
       <span id="demo-badge" class="demo-badge" hidden>DEMO</span>
+      <button id="theme-toggle" class="theme-toggle" type="button" hidden></button>
     </header>
     <div id="app" aria-live="polite">
       <p class="muted">Đang tải…</p>

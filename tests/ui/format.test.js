@@ -129,3 +129,42 @@ test('fmtUntilClose shows hours and minutes left, dropping zero parts', () => {
   assert.equal(fmtUntilClose(45), 'còn 45p');
   assert.equal(fmtUntilClose(0), 'còn 0p');
 });
+
+test('placeEmoji maps categories, fun kind wins, unknown falls back', async () => {
+  const { placeEmoji } = await import('../../trip/js/ui/format.js');
+  assert.equal(placeEmoji({ category: 'Bánh mì' }), '🥖');
+  assert.equal(placeEmoji({ category: 'bún' }), '🍜');
+  assert.equal(placeEmoji({ category: 'Bánh đa' }), '🦀');
+  assert.equal(placeEmoji({ category: 'Nem' }), '🥢');
+  assert.equal(placeEmoji({ category: 'Bánh bèo' }), '🍡');
+  assert.equal(placeEmoji({ category: 'Nước' }), '🧋');
+  assert.equal(placeEmoji({ category: 'Khác' }), '🍢');
+  assert.equal(placeEmoji({ category: 'Lạ' }), '🍢');
+  assert.equal(placeEmoji(undefined), '🍢');
+  assert.equal(placeEmoji({ category: 'Khác' }, 'fun'), '🎆');
+  assert.equal(placeEmoji({ category: 'Khác', kinds: ['fun', 'drink'] }), '🎆');
+  assert.equal(placeEmoji({ category: 'Khác', kinds: ['fun', 'drink'] }, 'drink'), '🍢');
+});
+
+test('fmtDayDate gives the Vietnamese weekday and day/month', async () => {
+  const { fmtDayDate } = await import('../../trip/js/ui/format.js');
+  assert.equal(fmtDayDate(at('2026-12-11T09:30:00+07:00')), 'T6 11/12');
+  assert.equal(fmtDayDate(at('2026-12-13T09:30:00+07:00')), 'CN 13/12');
+});
+
+test('planDaySummaries: emojis by stop kind, stop count, travel minutes', async () => {
+  const { planDaySummaries } = await import('../../trip/js/ui/format.js');
+  const byId = new Map([
+    ['a', { category: 'Bánh mì' }],
+    ['b', { category: 'Khác' }],
+    ['c', { category: 'Nước' }],
+  ]);
+  const plan = { days: [
+    { index: 0, stops: [{ placeId: 'a', travelMin: 0 }, { placeId: 'b', kind: 'fun', travelMin: 12 }] },
+    { index: 1, stops: [{ placeId: 'c', travelMin: 7 }, { placeId: 'x', travelMin: 3 }] },
+  ] };
+  assert.deepEqual(planDaySummaries(plan, byId), [
+    { day: 1, emojis: '🥖 🎆', count: 2, travelMin: 12 },
+    { day: 2, emojis: '🧋 🍢', count: 2, travelMin: 10 },
+  ]);
+});

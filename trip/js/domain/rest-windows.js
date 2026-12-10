@@ -44,9 +44,15 @@ export function nextRestStart(rest, t) {
   return next;
 }
 
-const boundaryMin = (rest) => toMinutes(rest?.night ? rest.night.end : DAY_BOUNDARY);
+// v1 rest: the night-rest end; v2 rest ({v: 2, wake}): the wake-up time; otherwise DAY_BOUNDARY.
+// v2 rest has no daily rest windows here: its hotel rest depends on the trip dates (see day-rhythm.js).
+const boundaryMin = (rest) => {
+  if (rest?.night) return toMinutes(rest.night.end);
+  if (rest?.v === 2 && /^\d{2}:\d{2}$/.test(rest.wake ?? '')) return toMinutes(rest.wake);
+  return toMinutes(DAY_BOUNDARY);
+};
 
-/** Trip-day key ('YYYY-MM-DD'): calendar date of (t - boundary). Boundary = night-rest end, else DAY_BOUNDARY. */
+/** Trip-day key ('YYYY-MM-DD'): calendar date of (t - boundary). Boundary = night-rest end, v2 wake, else DAY_BOUNDARY. */
 export function dayKeyOf(rest, t) {
   const d = addMin(t, -boundaryMin(rest));
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

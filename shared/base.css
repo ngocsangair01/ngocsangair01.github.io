@@ -1,47 +1,169 @@
+/*
+ * Shared tokens and base styles (hub + trip). Warm travel palette, light and dark.
+ * Theme: <html data-theme="light|dark"> forces a theme; without it the system preference decides.
+ * Text colours are AA (>= 4.5:1) on --bg, --surface and their soft tints in both themes; --brand and
+ * the --day-* colours are decorative only (dots, rails, borders), never body text.
+ */
 :root {
-  --bg: #f6f7f9;
-  --fg: #1c1f24;
-  --muted: #5f6b7a;
-  --accent: #1a73e8;
-  --warn: #b26a00;
-  --danger: #c5221f;
-  --card: #ffffff;
-  --radius: 14px;
-  --gap: 16px;
+  color-scheme: light;
+  --bg: #FBF7F2;
+  --surface: #FFFFFF;
+  --sunk: #F3ECE3;
+  --line: #E7DED3;
+  --fg: #24201C;
+  --muted: #6B635A;
+  --brand: #E8643C;
+  --accent: #B9431D;
+  --on-accent: #FFFFFF;
+  --accent-soft: #FDEBE4;
+  --teal: #0F7A69;
+  --teal-soft: #E3F4F0;
+  --warn: #8A5300;
+  --warn-soft: #FFF1DC;
+  --danger: #B42318;
+  --danger-soft: #FDECEA;
+  --day-0: #E8643C;
+  --day-1: #1F9E89;
+  --day-2: #7C5CD6;
+  --day-3: #D98A00;
+  --shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 6px 20px rgba(60, 40, 20, .07);
+  --shadow-lift: 0 2px 4px rgba(60, 40, 20, .08), 0 12px 28px rgba(60, 40, 20, .12);
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --radius: 16px;
+  --radius-sm: 12px;
+  --gap: var(--s4);
+  --ease: 160ms ease;
+}
+/* Dark tokens: forced, or following the system when no theme is forced. Keep the two blocks identical. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14161B;
+  --surface: #1E2128;
+  --sunk: #272B33;
+  --line: #323743;
+  --fg: #EEE9E2;
+  --muted: #A9A39B;
+  --brand: #FF8A65;
+  --accent: #FF8A65;
+  --on-accent: #14161B;
+  --accent-soft: #3A231C;
+  --teal: #4FD1B5;
+  --teal-soft: #17302C;
+  --warn: #F6BD5C;
+  --warn-soft: #33291A;
+  --danger: #FF8F86;
+  --danger-soft: #3A1F1E;
+  --day-0: #FF8A65;
+  --day-1: #4FD1B5;
+  --day-2: #A98BFF;
+  --day-3: #F6BD5C;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, .45), 0 12px 28px rgba(0, 0, 0, .35);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12151a;
-    --fg: #e8eaed;
-    --muted: #9aa5b4;
-    --accent: #8ab4f8;
-    --warn: #f2b45a;
-    --danger: #f28b82;
-    --card: #1c2128;
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #14161B;
+    --surface: #1E2128;
+    --sunk: #272B33;
+    --line: #323743;
+    --fg: #EEE9E2;
+    --muted: #A9A39B;
+    --brand: #FF8A65;
+    --accent: #FF8A65;
+    --on-accent: #14161B;
+    --accent-soft: #3A231C;
+    --teal: #4FD1B5;
+    --teal-soft: #17302C;
+    --warn: #F6BD5C;
+    --warn-soft: #33291A;
+    --danger: #FF8F86;
+    --danger-soft: #3A1F1E;
+    --day-0: #FF8A65;
+    --day-1: #4FD1B5;
+    --day-2: #A98BFF;
+    --day-3: #F6BD5C;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 20px rgba(0, 0, 0, .25);
+    --shadow-lift: 0 2px 4px rgba(0, 0, 0, .45), 0 12px 28px rgba(0, 0, 0, .35);
   }
 }
+
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
-main { max-width: 640px; margin: 0 auto; padding: var(--gap); }
-h1 { font-size: 1.5rem; margin: var(--gap) 0 4px; }
-.muted { color: var(--muted); margin: 0 0 var(--gap); }
+main { max-width: 720px; margin: 0 auto; padding: var(--s4) var(--s4) var(--s6); }
+h1 { font-size: 1.625rem; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; margin: var(--s4) 0 var(--s1); }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.muted { color: var(--muted); margin: 0 0 var(--s4); }
+
 .card {
   display: block;
   min-height: 44px;
-  padding: var(--gap);
-  margin-bottom: var(--gap);
-  background: var(--card);
+  padding: var(--s4);
+  margin-bottom: var(--s4);
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   color: inherit;
   text-decoration: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .15);
+  box-shadow: var(--shadow);
 }
-.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.card h2 { margin: 0 0 4px; font-size: 1.125rem; color: var(--accent); }
+a.card { transition: box-shadow var(--ease), transform var(--ease); }
+a.card:hover { box-shadow: var(--shadow-lift); }
+a.card:active { transform: scale(.99); }
+.card h2 { margin: 0 0 var(--s1); font-size: 1.125rem; color: var(--fg); }
 .card p { margin: 0; color: var(--muted); }
+
+/* Hub */
+.hub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s2); }
+.hub-head h1 { margin: 0; }
+.hub-head + .muted { margin-top: var(--s1); }
+.hub-card { display: flex; align-items: center; gap: var(--s4); }
+.hub-card .tile { flex: none; }
+.hub-card .go { margin-left: auto; color: var(--muted); font-size: 1.5rem; }
+
+/* Emoji tile and theme toggle (shared by hub and trip) */
+.tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  font-size: 1.625rem;
+  line-height: 1;
+}
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  width: auto;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

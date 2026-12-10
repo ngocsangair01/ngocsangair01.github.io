@@ -7,12 +7,32 @@ import * as config from '../../trip/js/domain/config.js';
 const at = (day, h, m = 0) => new Date(2026, 11, day, h, m);
 
 test('config exports the agreed constants', () => {
-  assert.deepEqual({ ...config }, {
-    MAX_STOPS_PER_DAY: 4, NEAR_CLOSE_MIN: 30, TRAVEL_BUFFER_MIN: 10, SPEED_KMH: 20,
+  const { SLOTS, ...rest } = config;
+  assert.deepEqual(rest, {
+    NEAR_CLOSE_MIN: 30, TRAVEL_BUFFER_MIN: 10, SPEED_KMH: 20,
     ROAD_FACTOR: 1.3, DEFAULT_STAY_MIN: 60, NO_COORDS_TRAVEL_MIN: 20,
     DAY_BOUNDARY: '05:00', MAX_PLANS: 5, CANDIDATES: 20,
     UNKNOWN_HOURS_FROM_MIN: 420, UNKNOWN_HOURS_TO_MIN: 1320, MIN_TRIP_MIN: 30,
+    // v2 day rhythm (spec 2026-12-10)
+    KINDS: ['breakfast', 'meal', 'snack', 'drink', 'fun', 'late'],
+    FILLING_KINDS: ['breakfast', 'meal', 'late'],
+    DEFAULT_STAY_BY_KIND: { breakfast: 45, meal: 60, snack: 30, drink: 90, fun: 120, late: 45 },
+    MEAL_GAP_MIN: 120,
+    DEFAULT_HOTEL: { checkIn: '14:00', checkOut: '12:00', wake: '08:00' },
+    REST_END: '17:00',
+    SLOT_MIN_WINDOW_MIN: 45,
+    KIND_RANK_STEP: 15, FILL_BONUS: 90, MAIN_SKIP_COST: 300,
+    DEPART_BUFFER_MIN: 30, ARRIVAL_MEAL_FROM: '08:30',
   });
+  assert.deepEqual(SLOTS.map((s) => [s.code, s.label, s.from, s.to, s.kinds.join('/')]), [
+    ['breakfast', 'Ăn sáng', '07:00', '10:00', 'breakfast/meal'],
+    ['morning_drink', 'Cà phê sáng', '07:00', '11:30', 'drink'],
+    ['lunch', 'Bữa trưa', '10:30', '13:30', 'meal'],
+    ['afternoon', 'Ăn vặt / uống chiều', '12:00', '15:30', 'snack/drink'],
+    ['dinner', 'Bữa tối', '17:00', '20:00', 'meal'],
+    ['fun', 'Đi chơi', '19:00', '22:00', 'fun/drink/snack'],
+    ['late', 'Ăn đêm', '21:00', '24:30', 'late/snack'],
+  ]);
 });
 
 test('single interval applies to every day', () => {

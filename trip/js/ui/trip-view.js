@@ -2,17 +2,22 @@
 // Writes are queued in real mode, so the screen keeps a local copy of the trip and updates it optimistically
 // until the next getActive.
 import { el } from './dom.js';
-import { fmtTime, fmtHours, fmtMoney, fmtUntilClose, mapHref } from './format.js';
+import { fmtTime, fmtHours, fmtMoney, fmtUntilClose, mapHref, placeEmoji } from './format.js';
 import { showToast } from './toast.js';
 import { askCost } from './cost-dialog.js';
 import { renderNextStops } from './next-stops-view.js';
 import { renderError } from './plans-view.js';
-import { currentStop, lastDoneStop, visitedIdsOf, usedKeysToday, restOf, shiftTail, applyStart, applyComplete, applyReplace } from './trip-state.js';
+import { currentStop, lastDoneStop, visitedIdsOf, usedKeysToday, restOf, lastMealAt, shiftTail, applyStart, applyComplete, applyReplace } from './trip-state.js';
 import { ApiError } from '../data/apps-script-client.js';
 import { isOpenAt, minutesUntilClose } from '../domain/opening-hours.js';
 import { rankNextStops, sameCategoryPrompt, replanTail } from '../domain/next-stop.js';
 
 const unknownPlace = (id) => ({ id, name: id, category: '', diversityKey: id, diversityLabel: id, address: '', mapUrl: null, lat: null, lng: null, hours: null, stayMinutes: 60, note: '', status: 'active' });
+
+const validDate = (value) => {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 
 const plannedRange = (stop) => {
   const from = new Date(stop.plannedArrive);
@@ -99,6 +104,8 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
         now: at,
         endAt: new Date(state.trip.endAt),
         rest,
+        lastMealAt: lastMealAt(state.stops, byId),
+        tripStartAt: validDate(state.trip.startAt),
       });
       await trips.replaceRemainingStops({ tripId: state.trip.tripId, afterSeq: last.seq, stops });
       state = applyReplace(state, last.seq, stops);
@@ -127,16 +134,20 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
     return el(
       'article',
       { class: 'card stop current-stop' },
-      el('p', { class: 'stop-label' }, started ? 'Đang ở' : 'Điểm tiếp theo'),
-      el('h3', {}, place.name || place.category),
-      el('p', { class: 'muted' }, place.address),
-      el('p', { class: 'hours' }, `🕒 ${fmtHours(place.hours, t)}`, open === false
-        ? [' · ', el('span', { class: 'closed' }, 'Đã đóng cửa')]
-        : left !== null ? ` · ${fmtUntilClose(left)}` : null),
-      plannedRange(stop) ? el('p', {}, plannedRange(stop)) : null,
-      typeof lastCost === 'number' ? el('p', { class: 'last-cost' }, `lần trước: ${fmtMoney(lastCost)}`) : null,
-      place.note ? el('p', { class: 'note' }, `📝 ${place.note}`) : null,
-      el('a', { class: 'map-link', href: mapHref(place), target: '_blank', rel: 'noopener' }, 'Mở Google Maps'),
+      el('div', { class: 'hero' },
+        el('span', { class: 'tile', 'aria-hidden': 'true' }, placeEmoji(place)),
+        el('div', {},
+          el('p', { class: 'stop-label' }, started ? 'Đang ở' : 'Điểm tiếp theo'),
+          el('h3', {}, place.name || place.category))),
+      el('div', { class: 'details' },
+        place.address ? el('p', { class: 'info' }, `📍 ${place.address}`) : null,
+        el('p', { class: 'info hours' }, `🕒 ${fmtHours(place.hours, t)}`, open === false
+          ? [' · ', el('span', { class: 'closed' }, 'Đã đóng cửa')]
+          : left !== null ? ` · ${fmtUntilClose(left)}` : null),
+        plannedRange(stop) ? el('p', { class: 'info time' }, `⏱️ ${plannedRange(stop)}`) : null,
+        typeof lastCost === 'number' ? el('p', { class: 'info last-cost' }, `💸 lần trước: ${fmtMoney(lastCost)}`) : null,
+        place.note ? el('details', { class: 'note' }, el('summary', {}, `📝 ${place.note}`)) : null,
+        el('a', { class: 'map-link', href: mapHref(place), target: '_blank', rel: 'noopener' }, el('span', { 'aria-hidden': 'true' }, '🗺️'), 'Mở bản đồ')),
       el('div', { class: 'stop-actions' }, button),
     );
   }
@@ -144,19 +155,19 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
   function finishTripButton() {
     const button = el('button', { type: 'button', class: 'primary', id: 'finish-trip' }, 'Kết thúc chuyến đi');
     button.addEventListener('click', () => guarded(endTrip));
-    return el('div', { class: 'card state' }, el('p', {}, 'Đã đi hết các điểm trong lịch trình. Chọn thêm quán bên dưới hoặc kết thúc.'), button);
+    return el('div', { class: 'card state' }, el('p', {}, '🎉 Đã đi hết các điểm trong lịch trình. Chọn thêm quán bên dưới hoặc kết thúc.'), button);
   }
 
   function draw() {
     body.replaceChildren();
     if (!state.trip) {
-      body.append(el('div', { class: 'card state' }, el('p', {}, 'Chưa có chuyến nào'), el('a', { class: 'map-link', href: '#/setup' }, 'Lập lịch trình')));
+      body.append(el('div', { class: 'card state empty' }, el('p', { class: 'big', 'aria-hidden': 'true' }, '🧳'), el('p', {}, 'Chưa có chuyến nào'), el('a', { class: 'map-link', href: '#/setup' }, 'Lập lịch trình')));
       return;
     }
     const current = currentStop(state.stops);
     if (current && !after) {
       // Planned times follow the actual Bắt đầu / Kết thúc times (spec 7.5); display only.
-      const shown = shiftTail(state.stops, byId, restOf(state.trip)).find((s) => s.seq === current.seq);
+      const shown = shiftTail(state.stops, byId, restOf(state.trip), state.trip).find((s) => s.seq === current.seq);
       body.append(stopCard(shown));
       return;
     }
@@ -165,8 +176,18 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
     if (!last) return; // a trip without any stop: only the finish button
     const at = after?.at ?? now();
     const lastPlace = placeOf(last.placeId);
-    body.append(el('p', { class: 'muted just-done' }, `Vừa xong: ${lastPlace.name || lastPlace.category}`));
-    const items = rankNextStops({ places, lastPlace, now: at, plannedNextId: current?.placeId ?? null, visitedIds: visitedIdsOf(state.stops) });
+    body.append(el('p', { class: 'just-done' }, el('span', { 'aria-hidden': 'true' }, '✅'), `Vừa xong: ${lastPlace.name || lastPlace.category}`));
+    const items = rankNextStops({
+      places,
+      lastPlace,
+      now: at,
+      plannedNextId: current?.placeId ?? null,
+      visitedIds: visitedIdsOf(state.stops),
+      rest: restOf(state.trip),
+      tripStartAt: validDate(state.trip.startAt),
+      endAt: validDate(state.trip.endAt),
+      lastMealAt: lastMealAt(state.stops, byId),
+    });
     renderNextStops(body, { items, onChoose: (item) => guarded(() => choose(item, last, at)) });
   }
 

@@ -152,6 +152,16 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
     );
   }
 
+  /** Always-available way to close the trip early so it leaves "Chuyến đang đi". */
+  function endTripLink() {
+    const button = el('button', { type: 'button', class: 'danger-ghost', id: 'end-trip-early' }, 'Kết thúc chuyến đi');
+    button.addEventListener('click', () => {
+      if (!window.confirm('Kết thúc chuyến đi này? Các điểm chưa đi sẽ được bỏ qua và chuyến không còn hiện ở "Chuyến đang đi".')) return;
+      guarded(endTrip);
+    });
+    return el('div', { class: 'end-trip' }, button);
+  }
+
   function finishTripButton() {
     const button = el('button', { type: 'button', class: 'primary', id: 'finish-trip' }, 'Kết thúc chuyến đi');
     button.addEventListener('click', () => guarded(endTrip));
@@ -168,7 +178,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
     if (current && !after) {
       // Planned times follow the actual Bắt đầu / Kết thúc times (spec 7.5); display only.
       const shown = shiftTail(state.stops, byId, restOf(state.trip), state.trip).find((s) => s.seq === current.seq);
-      body.append(stopCard(shown));
+      body.append(stopCard(shown), endTripLink());
       return;
     }
     const last = after?.stop ?? lastDoneStop(state.stops);
@@ -189,6 +199,7 @@ export async function renderTrip(root, { trips, loadPlaces, onActiveChange = () 
       lastMealAt: lastMealAt(state.stops, byId),
     });
     renderNextStops(body, { items, onChoose: (item) => guarded(() => choose(item, last, at)) });
+    if (current) body.append(endTripLink());
   }
 
   await load();

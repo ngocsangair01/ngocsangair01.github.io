@@ -71,6 +71,15 @@ input {
   font-variant-numeric: tabular-nums;
 }
 input:focus-visible { border-color: var(--brand); }
+/* iOS Safari gives date/time inputs an intrinsic width that ignores width:100% and overflows the card. */
+input[type="datetime-local"], input[type="time"], input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 44px;
+  text-align: left;
+}
+input::-webkit-date-and-time-value { text-align: left; }
+input::-webkit-datetime-edit { padding: 0; }
 input[type="checkbox"] { display: inline-block; width: 24px; min-height: 24px; height: 24px; margin: 0; }
 .back {
   display: inline-flex;
@@ -458,3 +467,11 @@ body.has-trip-bar main { padding-bottom: calc(76px + env(safe-area-inset-bottom)
 body.has-trip-bar .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
 body.has-trip-bar .sticky-actions,
 body.has-trip-bar .stop-actions { bottom: calc(61px + env(safe-area-inset-bottom)); }
+
+/* Kết thúc chuyến đi bất kỳ lúc nào (màn đang đi). */
+.end-trip { margin-top: var(--s5, 24px); }
+button.danger-ghost {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--fg) 25%, transparent);
+  color: var(--muted, var(--fg));
+}

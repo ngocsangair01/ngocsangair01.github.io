@@ -1,6 +1,7 @@
 // Screen [2] (spec 8): one card per generated plan with its day-by-day category chain.
 import { el } from './dom.js';
 import { dayChains, planDaySummaries, warningCounts } from './format.js';
+import { mustBadge } from './must-visit.js';
 
 function planCard(plan, rank, placesById) {
   const chains = dayChains(plan, placesById);
@@ -21,10 +22,15 @@ function planCard(plan, rank, placesById) {
   const info = other > 0
     ? el('span', { class: 'badge', 'aria-label': `${other} lưu ý khác` }, `⚪ ${other}`)
     : null;
+  // ⭐ placed/chosen must-visit places (Quán muốn đến).
+  const starText = mustBadge(plan);
+  const star = starText
+    ? el('span', { class: `badge must${plan.mustVisit.placed < plan.mustVisit.total ? ' short' : ''}`, 'aria-label': `Đã xếp ${plan.mustVisit.placed}/${plan.mustVisit.total} quán muốn đến` }, starText)
+    : null;
   return el(
     'a',
     { class: 'card plan-card', href: `#/plan/${encodeURIComponent(plan.id)}` },
-    el('div', { class: 'plan-head' }, el('h3', {}, `#${rank}`), warn || info ? el('span', { class: 'badges' }, warn, info) : null),
+    el('div', { class: 'plan-head' }, el('h3', {}, `#${rank}`), star || warn || info ? el('span', { class: 'badges' }, star, warn, info) : null),
     days,
     el('p', { class: 'see-more', 'aria-hidden': 'true' }, 'Xem chi tiết ›'),
   );

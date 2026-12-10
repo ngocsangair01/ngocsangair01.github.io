@@ -1,5 +1,5 @@
 // Ranked next places after finishing a stop (spec 7.5, v2): planned first, then `Hợp khung …` (places fitting
-// the next slot), other places, and the same category under its own heading last.
+// the next slot), other places (pending Quán muốn đến right after the planned stop), and the same category under its own heading last.
 import { el } from './dom.js';
 import { fmtHours, warningBadge, placeEmoji } from './format.js';
 import { isOpenAt } from '../domain/opening-hours.js';
@@ -7,6 +7,7 @@ import { isOpenAt } from '../domain/opening-hours.js';
 function itemButton(item, onChoose) {
   const { place, group, travelMin, arriveAt, warnings, early } = item;
   const badges = [];
+  if (item.mustVisit) badges.push(el('span', { class: 'badge must' }, '⭐ Muốn đến'));
   if (early) badges.push(el('span', { class: 'badge early' }, 'Hơi sớm, vừa ăn no'));
   // The planned stop is pinned even when it is closed on arrival, so it needs the badge too.
   const closedOnArrival = group === 'other_closed' || (group === 'planned' && isOpenAt(place.hours, arriveAt) === false);
@@ -37,6 +38,8 @@ export function renderNextStops(root, { items, onChoose }) {
   root.append(el('h3', { class: 'section-title' }, 'Tiếp theo'));
   if (!items.length) root.append(el('p', { class: 'muted' }, 'Không còn quán nào khác'));
   root.append(...of('planned').map(button));
+  const must = of('must_visit');
+  if (must.length) root.append(el('h3', { class: 'section-title' }, '⭐ Quán muốn đến'), ...must.map(button));
   if (slot.length) root.append(el('h3', { class: 'section-title' }, `Hợp khung ${slot[0].slotLabel}`), ...slot.map(button));
   const others = of('other_open', 'other_closed');
   if (others.length && slot.length) root.append(el('h3', { class: 'section-title' }, 'Khác loại'));

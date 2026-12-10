@@ -2,11 +2,13 @@
 // đêm rows with a checkbox and two times each, then Trả phòng). State persists in trip.setup.v1 as
 // {startAt, endAt, checkOut, breakEdits: {'lunch:YYYY-MM-DD': {on, start, end}, …}, seed}; rows are regenerated
 // from the dates and user-edited rows are kept by key. Older saved hotel / lunch / night fields are migrated.
+// Quán muốn đến: `mustVisit: placeId[]` in the same setup, picked in the ⭐ block (ui/must-visit.js).
 import { el } from './dom.js';
 import { fmtDayDate } from './format.js';
 import { safeStorage, readJson, writeJson } from '../data/safe-storage.js';
 import { MIN_TRIP_MIN, DEFAULT_BREAKS, DEFAULT_CHECKOUT } from '../domain/config.js';
 import { defaultBreaks, applyEdits, breakKey, nightsBetween } from '../domain/rest-schedule.js';
+import { mustVisitBlock } from './must-visit.js';
 
 export const SETUP_KEY = 'trip.setup.v1';
 
@@ -32,6 +34,7 @@ function defaultSetup(now = new Date()) {
     endAt: toLocalInput(new Date(start.getTime() + DEFAULT_LENGTH_MS)),
     checkOut: DEFAULT_CHECKOUT,
     breakEdits: {},
+    mustVisit: [],
     seed: 1,
   };
 }
@@ -67,13 +70,14 @@ export function loadSetup(storage) {
   const saved = readJson(safeStorage(storage), SETUP_KEY);
   const base = defaultSetup();
   if (!saved || typeof saved !== 'object') return base;
-  const { hotel, lunch, night, breakEdits, checkOut, ...rest } = saved;
+  const { hotel, lunch, night, breakEdits, checkOut, mustVisit, ...rest } = saved;
+  const must = [...new Set(Array.isArray(mustVisit) ? mustVisit.filter((id) => typeof id === 'string') : [])];
   const edits = {};
   for (const [key, value] of Object.entries(breakEdits && typeof breakEdits === 'object' ? breakEdits : migratedEdits(saved))) {
     if (KEY_RE.test(key) && value && typeof value === 'object') edits[key] = { on: Boolean(value.on), start: String(value.start ?? ''), end: String(value.end ?? '') };
   }
   const out = isTime(checkOut) ? checkOut : isTime(hotel?.checkOut) ? hotel.checkOut : DEFAULT_CHECKOUT;
-  return { ...base, ...rest, checkOut: out, breakEdits: edits };
+  return { ...base, ...rest, checkOut: out, breakEdits: edits, mustVisit: must };
 }
 
 export const saveSetup = (storage, setup) => writeJson(safeStorage(storage), SETUP_KEY, setup);
@@ -92,12 +96,16 @@ export const withRowEdit = (setup, row) => ({
   breakEdits: { ...setup.breakEdits, [breakKey(row.kind, row.date)]: { on: Boolean(row.on), start: row.start, end: row.end } },
 });
 
-/** Setup -> {startAt, endAt, rest} for generatePlans / trips.create; rest is the v3 rest schedule. */
+/**
+ * Setup -> {startAt, endAt, rest} for generatePlans / trips.create; rest is the v3 rest schedule, with the
+ * trip's must-visit place ids in rest.mustVisit when there are any (kept with the trip for re-plans).
+ */
 export function toPlanInput(setup) {
+  const mustVisit = Array.isArray(setup.mustVisit) ? setup.mustVisit : [];
   return {
     startAt: parseLocalInput(setup.startAt),
     endAt: parseLocalInput(setup.endAt),
-    rest: { v: 3, checkOut: setup.checkOut ?? DEFAULT_CHECKOUT, breaks: breakRows(setup) },
+    rest: { v: 3, checkOut: setup.checkOut ?? DEFAULT_CHECKOUT, breaks: breakRows(setup), ...(mustVisit.length ? { mustVisit } : {}) },
   };
 }
 
@@ -135,8 +143,8 @@ const checkoutRow = (setup) =>
     el('div', { class: 'times' }, el('label', {}, 'Giờ', el('input', { type: 'time', name: 'checkOut', value: setup.checkOut, required: true, 'aria-label': 'Giờ trả phòng' }))),
   );
 
-/** Render the setup form; onSubmit(setup) runs after validation and saving. */
-export function renderSetup(root, { storage, onSubmit }) {
+/** Render the setup form; onSubmit(setup) runs after validation and saving; loadPlaces feeds the ⭐ block. */
+export function renderSetup(root, { storage, onSubmit, loadPlaces = null }) {
   let setup = loadSetup(storage);
   const error = el('p', { class: 'error', role: 'alert', hidden: true });
   const list = el('div', { class: 'break-list' });
@@ -157,6 +165,17 @@ export function renderSetup(root, { storage, onSubmit }) {
     el('label', {}, 'Giờ đến', el('input', { type: 'datetime-local', name: 'startAt', value: setup.startAt, required: true })),
     el('label', {}, 'Giờ về', el('input', { type: 'datetime-local', name: 'endAt', value: setup.endAt, required: true })),
     schedule,
+    ...(loadPlaces
+      ? mustVisitBlock({
+        loadPlaces,
+        getIds: () => setup.mustVisit,
+        onChange: (ids) => {
+          setup = { ...setup, mustVisit: ids };
+          saveSetup(storage, setup);
+        },
+        hoursAt: () => parseLocalInput(setup.startAt) ?? new Date(),
+      })
+      : []),
     error,
     el('button', { type: 'submit', class: 'primary' }, 'Gợi ý lịch trình'),
   );

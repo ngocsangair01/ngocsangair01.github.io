@@ -7,11 +7,13 @@ import { buildRhythm, nextSlot, restStartAfter } from './day-rhythm.js';
 import { matchKind, isFillingPlace, isMealOnly } from './kinds.js';
 
 const MIN_MS = 60000;
-const GROUP_RANK = { planned: 0, slot_match: 1, other_open: 2, other_closed: 3, same_category: 4 };
+const GROUP_RANK = { planned: 0, must_visit: 1, slot_match: 2, other_open: 3, other_closed: 4, same_category: 5 };
 const LOOKAHEAD_MS = 24 * 60 * MIN_MS; // horizon for the next slot when the trip end is unknown
 
 const addMin = (t, min) => new Date(t.getTime() + min * MIN_MS);
 const coords = (p) => (p && p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null);
+// Quán muốn đến of the trip, stored in its rest JSON (trip.rest.mustVisit).
+const mustVisitOf = (rest) => new Set(Array.isArray(rest?.mustVisit) ? rest.mustVisit.filter((id) => typeof id === 'string') : []);
 
 // Warnings for arriving at `place` at `arriveAt`, coming from `from` (null when there is no previous place).
 function arrivalWarnings(place, arriveAt, from) {
@@ -26,13 +28,15 @@ function arrivalWarnings(place, arriveAt, from) {
 }
 
 /**
- * Every remaining place, ordered: planned next stop, places fitting the next slot (`Hợp khung …`), other open,
+ * Every remaining place, ordered: planned next stop, open pending must-visit places (rest.mustVisit, `mustVisit`
+ * flag; a same-category one stays in its group, flagged), places fitting the next slot (`Hợp khung …`), other open,
  * other closed, same category as the last place. Within a group, meal-only places arriving less than
  * MEAL_GAP_MIN after the last meal (`early`, "Hơi sớm, vừa ăn no") go after the others.
  * rest / tripStartAt / endAt locate the slots (rest breaks included); lastMealAt is the last "bữa no" end.
  */
 export function rankNextStops({ places, lastPlace, now, plannedNextId, visitedIds, rest = {}, tripStartAt = null, endAt = null, lastMealAt = null }) {
   const skip = new Set([...visitedIds, lastPlace.id]);
+  const must = mustVisitOf(rest);
   const until = endAt && endAt > now ? endAt : new Date(now.getTime() + LOOKAHEAD_MS);
   const start = tripStartAt && tripStartAt < now ? tripStartAt : now;
   const slot = nextSlot(buildRhythm({ startAt: start, endAt: until, rest }), now, lastPlace);
@@ -45,11 +49,13 @@ export function rankNextStops({ places, lastPlace, now, plannedNextId, visitedId
     let group;
     if (place.id === plannedNextId) group = 'planned';
     else if (place.diversityKey === lastPlace.diversityKey) group = 'same_category';
+    else if (open && must.has(place.id)) group = 'must_visit';
     else if (open && slot && matchKind(place, slot.kinds)) group = 'slot_match';
     else group = open ? 'other_open' : 'other_closed';
     const early = Boolean(lastMealAt) && isMealOnly(place) && arriveAt - lastMealAt < MEAL_GAP_MIN * MIN_MS;
     const item = { place, group, travelMin, arriveAt, warnings: arrivalWarnings(place, arriveAt, lastPlace), early };
     if (group === 'slot_match') item.slotLabel = slot.label;
+    if (must.has(place.id)) item.mustVisit = true;
     items.push(item);
   }
   return items.sort(
@@ -83,6 +89,7 @@ function chosenStop(chosen, last, now, rhythm) {
 /**
  * The user picked a non-planned place: the chosen place is the first stop, the rest is re-planned after it
  * with the day-rhythm planner over the trip's real rhythm (tripStartAt..endAt; now is only the search start). lastMealAt: end of the last "bữa no" before now (the chosen place counts when it is one).
+ * Pending must-visit places of the trip (rest.mustVisit, not yet visited) stay required in the re-planned tail.
  * @returns {Stop[]} chosen stop followed by the top plan's remaining stops
  */
 export function replanTail({ places, visitedIds, usedKeysToday, chosenPlaceId, now, endAt, rest = {}, rng = Math.random, lastMealAt = null, tripStartAt = null }) {
@@ -91,6 +98,7 @@ export function replanTail({ places, visitedIds, usedKeysToday, chosenPlaceId, n
   const last = places.find((p) => p.id === visitedIds.at(-1)) ?? null;
   const tripStart = tripStartAt && tripStartAt < now ? tripStartAt : now;
   const first = chosenStop(chosen, last, now, buildRhythm({ startAt: tripStart, endAt, rest }));
+  if (mustVisitOf(rest).has(chosen.id)) first.mustVisit = true;
   let plans;
   try {
     plans = generatePlans({
@@ -100,6 +108,7 @@ export function replanTail({ places, visitedIds, usedKeysToday, chosenPlaceId, n
       endAt,
       rest,
       rng,
+      mustVisitIds: [...mustVisitOf(rest)],
       from: {
         placeId: chosen.id,
         at: first.leaveAt,

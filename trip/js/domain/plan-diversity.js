@@ -27,8 +27,8 @@ function distance(a, b) {
 }
 
 const beamKey = (s) => s.score + s.skip;
-// Plans compare by main slots filled (breakfast / lunch / dinner / late), then by total score.
-const byQuality = (a, b) => b.mainFilled - a.mainFilled || a.score - b.score;
+// Plans compare by must-visit places placed, then main slots filled (breakfast / lunch / dinner / late), then score.
+const byQuality = (a, b) => (b.mustPlaced ?? 0) - (a.mustPlaced ?? 0) || b.mainFilled - a.mainFilled || a.score - b.score;
 
 // Keep the best expansions, at most PREFIX_CAP per sequence so far and DAY0_CAP per day-0 sequence
 // (so plans with different first days survive later-day pruning); leftovers fill free places.
@@ -68,15 +68,17 @@ function pickFarthest(picked, remaining) {
   }
 }
 
-// Best plan first, then the most different ones among plans filling as many main slots; one fewer is
-// only used when that tier runs out.
+// Best plan first, then the most different ones among plans placing as many must-visit places and filling as
+// many main slots; one main slot fewer is only used when that tier runs out.
 export function selectDiverse(finished) {
   const best = new Map();
   for (const state of finished.filter((s) => s.stops.length > 0).sort(byQuality)) {
     const signature = signatureOf(state);
     if (!best.has(signature)) best.set(signature, Object.assign(state, { signature, byDay: tokensByDay(state) }));
   }
-  const pool = [...best.values()];
+  // Every returned plan holds as many must-visit places as the best one.
+  const most = Math.max(0, ...[...best.values()].map((s) => s.mustPlaced ?? 0));
+  const pool = [...best.values()].filter((s) => (s.mustPlaced ?? 0) === most);
   if (!pool.length) return [];
   const top = pool[0].mainFilled;
   const picked = [pool[0]];

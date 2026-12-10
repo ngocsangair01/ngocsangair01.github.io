@@ -6,7 +6,7 @@ import { PLACES, byId } from '../fixtures/places.js';
 
 // 2026-12-11 is a Friday.
 const at = (day, h, m = 0) => new Date(2026, 11, day, h, m);
-const GROUP_ORDER = ['planned', 'slot_match', 'other_open', 'other_closed', 'same_category'];
+const GROUP_ORDER = ['planned', 'must_visit', 'slot_match', 'other_open', 'other_closed', 'same_category'];
 const OPEN_GROUPS = ['slot_match', 'other_open'];
 const NO_REST = { lunch: null, night: null };
 
@@ -263,4 +263,26 @@ test('replanTail (v3): with the lunch break off, the afternoon goes on after 14:
   const stops = replan({ tripStartAt: at(11, 9, 30), endAt: at(12, 15), rest: off, visitedIds: ['f-09'], usedKeysToday: ['Nem'], chosenPlaceId: 'f-07', now: at(11, 13, 30), lastMealAt: at(11, 11) });
   assert.ok(stops[0].leaveAt > at(11, 14));
   assert.ok(stops.slice(1).some((s) => s.arriveAt >= at(11, 14) && s.arriveAt < at(11, 17)), stops.map((s) => s.arriveAt.toTimeString().slice(0, 5)).join(','));
+});
+
+// Quán muốn đến: pending must-visit places (trip.rest.mustVisit) stay prioritised while on the trip.
+test('rankNextStops: open pending must-visit places come right after the planned stop', () => {
+  const items = rank('f-01', { plannedNextId: 'f-09', rest: { ...NO_REST, mustVisit: ['f-03', 'f-02', 'f-01', 'zzz'] } });
+  assert.equal(items[0].group, 'planned');
+  assert.deepEqual(items.filter((i) => i.group === 'must_visit').map((i) => i.place.id), ['f-03']);
+  assert.equal(items[1].place.id, 'f-03');
+  assert.equal(items[1].mustVisit, true);
+  // f-02 is the same category as f-01: it keeps its group (with the prompt), flagged.
+  const f02 = items.find((i) => i.place.id === 'f-02');
+  assert.equal(f02.group, 'same_category');
+  assert.equal(f02.mustVisit, true);
+});
+
+test('replanTail keeps the pending must-visit places of trip.rest.mustVisit', () => {
+  const stops = replan({ rest: { ...NO_REST, mustVisit: ['f-05', 'f-01', 'f-07'] } });
+  const ids = stops.map((s) => s.placeId);
+  assert.equal(ids[0], 'f-07');
+  assert.ok(ids.includes('f-05'), ids.join(','));
+  assert.equal(stops.find((s) => s.placeId === 'f-05').mustVisit, true);
+  assert.ok(!ids.slice(1).includes('f-01'));
 });

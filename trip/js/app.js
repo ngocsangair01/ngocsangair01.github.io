@@ -63,9 +63,11 @@ async function loadPlans() {
   const places = await loadPlaces();
   const setup = loadSetup(storage);
   const { startAt, endAt, rest } = toPlanInput(setup);
-  const key = JSON.stringify([setup.startAt, setup.endAt, rest, setup.seed]);
+  const key = JSON.stringify([setup.startAt, setup.endAt, rest, setup.seed]); // rest carries mustVisit
   if (plansMemo.key !== key || plansMemo.places !== places) {
-    const plans = startAt && endAt && endAt > startAt ? generatePlans({ places, startAt, endAt, rest, rng: mulberry32(setup.seed) }) : [];
+    const plans = startAt && endAt && endAt > startAt
+      ? generatePlans({ places, startAt, endAt, rest, mustVisitIds: rest.mustVisit ?? [], rng: mulberry32(setup.seed) })
+      : [];
     plansMemo = { key, places, value: { places, plans } };
   }
   return plansMemo.value;
@@ -115,7 +117,7 @@ function route() {
     const confirmToken = () => ensureToken({ demo: ctx.demo, ask: askToken });
     return renderTrip(view, { trips: ctx.trips, loadPlaces, onActiveChange: setTripActive, ensureToken: confirmToken });
   }
-  return renderSetup(view, { storage, onSubmit: () => { location.hash = '#/plans'; } });
+  return renderSetup(view, { storage, loadPlaces, onSubmit: () => { location.hash = '#/plans'; } });
 }
 
 window.addEventListener('hashchange', route);

@@ -1,5 +1,5 @@
 // Screen [3] (spec 8, v2): one plan as a timeline — stops with their slot, travel/idle rows, the plan's
-// markers (arrival, hotel, sleep, leaving) as plain rows — and the apply button.
+// markers (arrival, rest breaks, checkout, leaving) as plain rows — and the apply button.
 import { el } from './dom.js';
 import { fmtTime, fmtHours, fmtMoney, fmtDayDate, warningBadge, mapHref, placeEmoji } from './format.js';
 import { buildTimeline, MARKER_ICONS } from './timeline.js';

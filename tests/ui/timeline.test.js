@@ -44,9 +44,9 @@ test('a plan without markers still works', () => {
 });
 
 test('every marker kind has an icon', () => {
-  for (const k of ['arrive', 'checkin', 'rest', 'rest_end', 'checkout', 'sleep', 'leave']) assert.ok(MARKER_ICONS[k], k);
-  assert.equal(MARKER_ICONS.checkin, '🏨');
-  assert.equal(MARKER_ICONS.sleep, '😴');
+  for (const k of ['arrive', 'nap', 'nap_end', 'night', 'wake', 'checkout', 'leave']) assert.ok(MARKER_ICONS[k], k);
+  assert.equal(MARKER_ICONS.nap, '🛏');
+  assert.equal(MARKER_ICONS.night, '😴');
   assert.equal(MARKER_ICONS.arrive, '🚆');
 });
 

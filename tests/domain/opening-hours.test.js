@@ -18,8 +18,10 @@ test('config exports the agreed constants', () => {
     FILLING_KINDS: ['breakfast', 'meal', 'late'],
     DEFAULT_STAY_BY_KIND: { breakfast: 45, meal: 60, snack: 30, drink: 90, fun: 120, late: 45 },
     MEAL_GAP_MIN: 120,
-    DEFAULT_HOTEL: { checkIn: '14:00', checkOut: '12:00', wake: '08:00' },
-    REST_END: '17:00',
+    // Rest schedule (spec update "Lịch nghỉ"): per-night defaults and checkout.
+    DEFAULT_BREAKS: { lunch: { start: '14:00', end: '17:00' }, night: { start: '23:00', end: '08:00' } },
+    DEFAULT_CHECKOUT: '12:00',
+    DEFAULT_WAKE: '08:00',
     SLOT_MIN_WINDOW_MIN: 45,
     KIND_RANK_STEP: 15, FILL_BONUS: 90, MAIN_SKIP_COST: 300,
     DEPART_BUFFER_MIN: 30, ARRIVAL_MEAL_FROM: '08:30',

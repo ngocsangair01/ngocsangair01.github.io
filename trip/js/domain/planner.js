@@ -1,11 +1,12 @@
 // Itinerary planner (spec 2026-12-10 "Nhịp ngày"): beam search over the day slots (breakfast, lunch, …),
 // filling each with an open place of a fitting kind, keeping meals 120 minutes apart and per-day diversity.
-import { NEAR_CLOSE_MIN, MEAL_GAP_MIN, DEPART_BUFFER_MIN, FILLING_KINDS, KIND_RANK_STEP, FILL_BONUS, MAIN_SKIP_COST } from './config.js';
+import { NEAR_CLOSE_MIN, MEAL_GAP_MIN, DEPART_BUFFER_MIN, FILLING_KINDS, KIND_RANK_STEP, FILL_BONUS, MAIN_SKIP_COST, CANDIDATES } from './config.js';
 import { plannableOpenAt, minutesUntilClose, plannableNextOpenAt } from './opening-hours.js';
 import { travelMinutes } from './geo.js';
 import { matchKind } from './kinds.js';
-import { buildRhythm, planMarkers, restStartAfter, restEndIn } from './day-rhythm.js';
+import { buildRhythm, planMarkers, restStartAfter } from './day-rhythm.js';
 import { prune, selectDiverse } from './plan-diversity.js';
+import { mulberry32 } from './rng.js';
 
 const MIN_MS = 60000;
 const MIN_STAY_MIN = 15; // shorter visits are not worth planning
@@ -18,6 +19,11 @@ const FIRST_STOP_EXCLUDED = new Set(['near_close', 'closes_during', 'unknown_hou
 // stop is allowed for it, at a cost, only when nothing better fits.
 const MUST_BONUS = 1000;
 const MUST_KEY_CLASH = 60;
+const FALLBACK_RANK = 5; // a must-visit place in a slot of another kind ranks after every matching kind
+const MUST_RETRIES = 4; // extra searches (other seeds, wider beam) when the best plan misses feasible must places
+const RETRY_BEAM = CANDIDATES * 3;
+const RETRY_JITTER = JITTER * 6; // retries explore other placements of the must-visit places
+const RETRY_SEED = 0x9e3779b1;
 export const UNPLACED_REASONS = { closed: 'Không mở cửa trong thời gian chuyến đi', noSlot: 'Không còn khung giờ phù hợp' };
 
 const addMin = (t, min) => new Date(t.getTime() + min * MIN_MS);
@@ -27,7 +33,9 @@ const maxDate = (a, b) => (a > b ? a : b);
 
 /** Earliest valid visit of `place` in `slot` from `state`: {stop, cost} or null. */
 function tryStop(state, place, slot, ctx) {
-  const match = matchKind(place, slot.kinds);
+  let match = matchKind(place, slot.kinds);
+  // A must-visit place never open in a slot of its own kinds may take any slot (its own kind kept).
+  if (!match && ctx.fallback.has(place.id)) match = { kind: place.kinds[0], rank: FALLBACK_RANK };
   if (!match) return null;
   if (slot.needs && !state.filledByDay.get(slot.day)?.has(slot.needs)) return null;
   // Leaving day: after lunch only the trip home is left.
@@ -87,7 +95,7 @@ function tryStop(state, place, slot, ctx) {
     kind: match.kind,
   };
   if (must) stop.mustVisit = true;
-  return { stop, filling, must, score: cost - FILL_BONUS - (must ? MUST_BONUS : 0) + ctx.rng() * JITTER };
+  return { stop, filling, must, score: cost - FILL_BONUS - (must ? MUST_BONUS : 0) + ctx.rng() * (ctx.jitter ?? JITTER) };
 }
 
 function extend(state, place, index, slot, hit, skip) {
@@ -141,45 +149,68 @@ function expand(state, pool, ctx) {
   return out;
 }
 
-// Whether `place` can be open on arrival inside some slot of its kind (unknown hours: 07:00–22:00, R20).
-function opensInSomeSlot(place, slots, startAt) {
-  return slots.some((slot) => {
-    if (slot.to < startAt || !matchKind(place, slot.kinds)) return false;
-    const from = maxDate(slot.from, startAt);
-    if (plannableOpenAt(place.hours, from) !== false) return true;
-    const next = plannableNextOpenAt(place.hours, from);
-    return Boolean(next) && next <= slot.to;
-  });
+// Whether `place` can be open on arrival in `slot` early enough for a visit before the day's leave limit
+// (Giờ về - 30 min on the last day). Unknown hours count only within 07:00–22:00 (R20).
+function opensInSlot(place, slot, ctx, startAt) {
+  const from = maxDate(slot.from, startAt);
+  const leaveBy = slot.day === ctx.lastDay ? ctx.departBy : ctx.endAt;
+  const latest = new Date(Math.min(slot.to.getTime(), leaveBy.getTime() - MIN_STAY_MIN * MIN_MS));
+  if (latest < from) return false;
+  if (plannableOpenAt(place.hours, from) !== false) return true;
+  const next = plannableNextOpenAt(place.hours, from);
+  return Boolean(next) && next <= latest;
 }
 
-// Whether `place` is open at some time of the trip outside the active breaks (15-minute steps).
-function opensDuringTrip(place, rhythm, startAt, endAt) {
-  for (let t = startAt; t < endAt; t = addMin(t, 15)) {
-    if (!restEndIn(rhythm, t) && plannableOpenAt(place.hours, t) !== false) return true;
-  }
-  return false;
-}
-
-// Requested must-visit ids -> {ids (known, unvisited, in order), active (plannable Set), reasons (Map id -> reason)}.
-// Reason: never open while awake on the trip -> closed; open, but not in any slot of its kind -> no slot.
-function mustVisitOf(places, mustVisitIds, rhythm, startAt, endAt, from) {
-  const { slots } = rhythm;
+// Requested must-visit ids -> {ids (known, unvisited, in order), active (plannable Set), fallback (active ones
+// only open in slots of other kinds), reasons (Map id -> reason)}. "Not open" means no usable slot of any kind
+// (breaks, departure buffer and the leaving-day cut included) finds the place open.
+function mustVisitOf(places, mustVisitIds, ctx, startAt, from) {
   const byId = new Map(places.map((p) => [p.id, p]));
   const done = new Set([...(from?.visitedIds ?? []), ...(from ? [from.placeId] : [])]);
   const ids = [...new Set(Array.isArray(mustVisitIds) ? mustVisitIds : [])].filter((id) => byId.has(id) && !done.has(id));
   const active = new Set();
+  const fallback = new Set();
   const reasons = new Map();
   for (const id of ids) {
     const place = byId.get(id);
-    if (place.status === 'closed_permanently' || !opensDuringTrip(place, rhythm, startAt, endAt)) {
+    const open = place.status === 'closed_permanently' ? [] : ctx.slots.filter((slot) => opensInSlot(place, slot, ctx, startAt));
+    if (!open.length) {
       reasons.set(id, UNPLACED_REASONS.closed);
-    } else if (!opensInSomeSlot(place, slots, startAt)) {
-      reasons.set(id, UNPLACED_REASONS.noSlot);
-    } else {
-      active.add(id);
+      continue;
     }
+    active.add(id);
+    if (!open.some((slot) => matchKind(place, slot.kinds))) fallback.add(id);
   }
-  return { ids, active, reasons };
+  return { ids, active, fallback, reasons };
+}
+
+// Leaving day after a night: nothing after lunch (ăn trưa → lên tàu), so its later slots are not used at all.
+function usableSlots(rhythm) {
+  const lunch = rhythm.slots.findIndex((s) => s.day === rhythm.leavingDay && s.afterCheckout);
+  return lunch < 0 ? rhythm.slots : rhythm.slots.filter((s, i) => s.day !== rhythm.leavingDay || i <= lunch);
+}
+
+// One beam search; returns every finished state.
+function search(places, pool, rhythm, startAt, from, ctx, beamWidth) {
+  const maxIterations = ctx.slots.reduce((n, s) => n + s.repeat, 0) + 1;
+  let beam = [initialState(places, rhythm, startAt, from)];
+  const finished = [];
+  for (let i = 0; i < maxIterations && beam.length; i++) {
+    const expansions = [];
+    for (const state of beam) {
+      let found = expand(state, pool, ctx);
+      // Spec 7.4 / R20: a fresh plan's first stop is open, with known hours and a verified place, whenever one
+      // exists (a must-visit place with warnings only goes first when nothing warning-free can).
+      if (!from && state.stops.length === 0) {
+        const clean = found.filter(({ hit }) => !hit.stop.warnings.some((w) => FIRST_STOP_EXCLUDED.has(w)));
+        if (clean.length) found = clean;
+      }
+      if (!found.length) finished.push(state);
+      for (const { place, index, slot, hit, skip } of found) expansions.push(extend(state, place, index, slot, hit, skip));
+    }
+    beam = prune(expansions, beamWidth);
+  }
+  return [...finished, ...beam];
 }
 
 function initialState(places, rhythm, startAt, from) {
@@ -240,7 +271,7 @@ export function generatePlans({ places, startAt, endAt, rest = {}, rng = Math.ra
   const rhythmStart = tripStartAt && tripStartAt < startAt ? tripStartAt : startAt;
   const rhythm = buildRhythm({ startAt: rhythmStart, endAt, rest });
   const ctx = {
-    slots: rhythm.slots,
+    slots: usableSlots(rhythm),
     rhythm,
     endAt,
     rng,
@@ -250,27 +281,19 @@ export function generatePlans({ places, startAt, endAt, rest = {}, rng = Math.ra
     departBy: addMin(endAt, -DEPART_BUFFER_MIN),
   };
   const pool = places.filter((p) => p.status !== 'closed_permanently');
-  const must = mustVisitOf(places, mustVisitIds, rhythm, startAt, endAt, from);
+  const must = mustVisitOf(places, mustVisitIds, ctx, startAt, from);
   ctx.must = must.active;
-  const maxIterations = rhythm.slots.reduce((n, s) => n + s.repeat, 0) + 1;
+  ctx.fallback = must.fallback;
 
-  let beam = [initialState(places, rhythm, startAt, from)];
-  const finished = [];
-  for (let i = 0; i < maxIterations && beam.length; i++) {
-    const expansions = [];
-    for (const state of beam) {
-      let found = expand(state, pool, ctx);
-      // Spec 7.4 / R20: a fresh plan's first stop is open, with known hours and a verified place, whenever one exists.
-      if (!from && state.stops.length === 0) {
-        const clean = found.filter(({ hit }) => hit.must || !hit.stop.warnings.some((w) => FIRST_STOP_EXCLUDED.has(w)));
-        if (clean.length) found = clean;
-      }
-      if (!found.length) finished.push(state);
-      for (const { place, index, slot, hit, skip } of found) expansions.push(extend(state, place, index, slot, hit, skip));
-    }
-    beam = prune(expansions);
+  const finished = search(places, pool, rhythm, startAt, from, ctx, CANDIDATES);
+  // Must-visit places should not depend on the seed: when the best plan misses feasible ones, search again
+  // with fixed seeds, more jitter and a wider beam (bounded), and keep every result (best ones win below).
+  const mostPlaced = () => Math.max(0, ...finished.map((st) => st.mustPlaced));
+  for (let k = 0; k < MUST_RETRIES && mostPlaced() < must.active.size; k++) {
+    // Fixed retry seeds: every seed gets at least the retries' best count.
+    const retry = { ...ctx, rng: mulberry32(RETRY_SEED * (k + 1)), jitter: RETRY_JITTER };
+    finished.push(...search(places, pool, rhythm, startAt, from, retry, RETRY_BEAM));
   }
-  finished.push(...beam);
 
   return selectDiverse(finished).map((state, i) => toPlan(state, rhythm, i + 1, !from, must));
 }

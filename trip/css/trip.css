@@ -141,7 +141,7 @@ details.must-visit summary::after { margin-left: var(--s2); }
 .must-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .must-clear { width: auto; margin: 0 0 var(--s2); padding: 6px var(--s3); font-size: .875rem; color: var(--accent); }
 .must-clear[hidden] { display: none; }
-.must-list { max-height: 60vh; overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--line); }
+.must-list { border-top: 1px solid var(--line); }
 .setup .must-row {
   display: flex;
   align-items: center;
@@ -159,8 +159,7 @@ details.must-visit summary::after { margin-left: var(--s2); }
 .must-text { display: flex; flex-direction: column; min-width: 0; }
 .must-name { font-weight: 700; overflow-wrap: anywhere; }
 .must-meta { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
-.must-error { margin: 0 0 var(--s4); }
-.must-error[hidden] { display: none; }
+.must-error { margin: var(--s3) 0; }
 .times { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: var(--s3); }
 .times[hidden] { display: none; }
 .times label { font-weight: 600; font-size: .875rem; margin: 0; min-width: 0; }

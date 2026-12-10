@@ -39,7 +39,7 @@ export const mustBadge = (plan) => (plan?.mustVisit?.total ? `⭐ ${plan.mustVis
 const countText = (n) => (n ? `Đã chọn ${n}` : 'Chưa chọn');
 
 /**
- * The collapsed `⭐ Quán muốn đến` block. loadPlaces() -> Promise<Place[]> (cache-first, as the plan screen);
+ * The collapsed `⭐ Quán muốn đến` block (a load error keeps it, with the saved count and `Bỏ chọn tất cả`). loadPlaces() -> Promise<Place[]> (cache-first, as the plan screen);
  * getIds() / onChange(ids) read and store the selection; hoursAt is the date used for the compact hours.
  */
 export function mustVisitBlock({ loadPlaces, getIds, onChange, hoursAt = () => new Date() }) {
@@ -47,7 +47,6 @@ export function mustVisitBlock({ loadPlaces, getIds, onChange, hoursAt = () => n
   const body = el('div', { class: 'must-body' }, el('p', { class: 'muted' }, 'Đang tải danh sách quán…'));
   const block = el('details', { class: 'rest-schedule must-visit' },
     el('summary', {}, el('span', { 'aria-hidden': 'true' }, '⭐'), 'Quán muốn đến', count), body);
-  const note = el('p', { class: 'muted must-error', hidden: true }, 'Không tải được danh sách quán để chọn.');
 
   let places = [];
   let query = '';
@@ -106,7 +105,7 @@ export function mustVisitBlock({ loadPlaces, getIds, onChange, hoursAt = () => n
   list.addEventListener('input', (event) => event.stopPropagation());
   clear.addEventListener('click', () => {
     setIds([]);
-    drawList();
+    if (places.length) drawList();
   });
 
   loadPlaces().then(
@@ -120,10 +119,11 @@ export function mustVisitBlock({ loadPlaces, getIds, onChange, hoursAt = () => n
       drawList();
       body.replaceChildren(search, chips, clear, list);
     },
+    // The list failed: keep the header with the saved count and let the user clear the selection.
     () => {
-      block.hidden = true;
-      note.hidden = false;
+      clear.hidden = getIds().length === 0;
+      body.replaceChildren(el('p', { class: 'muted must-error' }, 'Không tải được danh sách quán để chọn.'), clear);
     },
   );
-  return [block, note];
+  return [block];
 }

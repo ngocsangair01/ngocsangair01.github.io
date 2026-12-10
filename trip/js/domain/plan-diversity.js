@@ -32,12 +32,13 @@ const byQuality = (a, b) => (b.mustPlaced ?? 0) - (a.mustPlaced ?? 0) || b.mainF
 
 // Keep the best expansions, at most PREFIX_CAP per sequence so far and DAY0_CAP per day-0 sequence
 // (so plans with different first days survive later-day pruning); leftovers fill free places.
-export function prune(expansions) {
+// States placing more must-visit places come first, so they are never pruned for ones placing fewer.
+export function prune(expansions, cap = CANDIDATES) {
   const perPrefix = new Map();
   const perDay0 = new Map();
   const kept = [];
   const overflow = [];
-  for (const state of expansions.sort((a, b) => beamKey(a) - beamKey(b))) {
+  for (const state of expansions.sort((a, b) => (b.mustPlaced ?? 0) - (a.mustPlaced ?? 0) || beamKey(a) - beamKey(b))) {
     const prefix = signatureOf(state);
     const n = perPrefix.get(prefix) ?? 0;
     if (n >= PREFIX_CAP) continue;
@@ -50,9 +51,9 @@ export function prune(expansions) {
     perPrefix.set(prefix, n + 1);
     perDay0.set(day0, m + 1);
     kept.push(state);
-    if (kept.length === CANDIDATES) return kept;
+    if (kept.length === cap) return kept;
   }
-  return [...kept, ...overflow.slice(0, CANDIDATES - kept.length)];
+  return [...kept, ...overflow.slice(0, cap - kept.length)];
 }
 
 // Greedy max-min distance pick from `remaining` until `picked` holds MAX_PLANS.

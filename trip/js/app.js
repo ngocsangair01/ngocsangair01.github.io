@@ -176,7 +176,9 @@ let currentHash = location.hash;
 let restoring = false;
 const dirty = () => Boolean(leaveGuard?.dirty());
 window.addEventListener('beforeunload', (event) => {
-  if (dirty()) event.preventDefault();
+  if (!dirty()) return;
+  event.preventDefault();
+  event.returnValue = ''; // older browsers only ask when returnValue is set
 });
 function onHashChange() {
   if (restoring) {

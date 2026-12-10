@@ -6,9 +6,13 @@ import { readFileSync } from 'node:fs';
 const DIR = new URL('../../backend/trip-api/', import.meta.url);
 const FILES = ['logic.js', 'sheet.js', 'places.js', 'trips.js', 'setup.js', 'router.js'];
 
-/** A sheet over a 2D array of values (row 0 = header). Tracks every written cell in `writes`. */
-export function fakeSheet(name, data) {
-  const s = { name, data, maxRows: Math.max(data.length + 5, 10), maxCols: Math.max(data[0]?.length ?? 0, 3), writes: [] };
+/**
+ * A sheet over a 2D array of values (row 0 = header, frozen). Tracks every written cell in `writes`.
+ * maxRows: grid size (default data + 5). Deleting rows shrinks the grid and, like Sheets, refuses to delete every
+ * non-frozen row.
+ */
+export function fakeSheet(name, data, { maxRows = Math.max(data.length + 5, 10) } = {}) {
+  const s = { name, data, maxRows, maxCols: Math.max(data[0]?.length ?? 0, 3), writes: [], deletes: [] };
   const lastRow = () => {
     for (let r = s.data.length; r > 0; r--) if (s.data[r - 1].some((v) => v !== '')) return r;
     return 0;
@@ -36,9 +40,15 @@ export function fakeSheet(name, data) {
     getMaxColumns: () => s.maxCols,
     getDataRange: () => range(1, 1, Math.max(lastRow(), 1), Math.max(lastCol(), 1)),
     getRange: range,
-    insertRowsAfter: (_, n) => { s.maxRows += n; },
+    insertRowsAfter: (after, n) => { s.data.splice(after, 0, ...Array.from({ length: Math.max(0, Math.min(n, s.data.length - after)) }, () => [])); s.maxRows += n; },
     insertColumnsAfter: (_, n) => { s.maxCols += n; },
-    deleteRow: (r) => { s.data.splice(r - 1, 1); },
+    deleteRows: (r, n) => {
+      if (r < 2 || n < 1 || r + n - 1 > s.maxRows) throw new Error(`bad delete ${r},${n}`);
+      if (s.maxRows - n <= 1) throw new Error('Sorry, it is not possible to delete all non-frozen rows.');
+      s.data.splice(r - 1, n);
+      s.maxRows -= n;
+      s.deletes.push([r, n]);
+    },
     setFrozenRows: () => {},
   });
   return s;

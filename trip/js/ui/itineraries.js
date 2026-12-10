@@ -3,6 +3,7 @@ import { fmtDayDate, fmtTime } from './format.js';
 import { tripNameOrDefault } from '../data/local-trips-repository.js';
 import { buildRhythm, planMarkers } from '../domain/day-rhythm.js';
 import { travelMinutes } from '../domain/geo.js';
+import { validateSetup } from './setup-view.js';
 
 const STATUS_LABELS = { planned: 'Đã lưu', active: 'Đang đi', done: 'Đã xong', abandoned: 'Đã bỏ' };
 const ACTIONS = { planned: ['view', 'edit', 'start', 'delete'], active: ['view'], done: ['view', 'delete'], abandoned: ['view', 'delete'] };
@@ -14,6 +15,12 @@ export const cardActions = (status) => ACTIONS[status] ?? ['view'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const isoOf = (d) => (d instanceof Date ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : String(d ?? ''));
+
+/** Itinerary editor: Lưu is only possible with a valid setup; error is the setup's message (or null). */
+export function editSaveState(setup) {
+  const error = validateSetup(setup) || null;
+  return { canSave: !error, error };
+}
 
 /** 'Chuyến dd/mm' from the start (Date, or ISO string with its local date). */
 export const defaultTripName = (startAt) => tripNameOrDefault('', isoOf(startAt));

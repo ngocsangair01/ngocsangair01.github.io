@@ -168,7 +168,7 @@ const checkoutRow = (setup) =>
  * after every edit; onSubmit(setup) after validation (submitLabel names the button). Reused by the itinerary
  * editor ("Gợi ý lại"). Returns the form element.
  */
-export function setupForm({ initial, onChange = () => {}, onSubmit, submitLabel = 'Gợi ý lịch trình', loadPlaces = null }) {
+export function setupForm({ initial, onChange = () => {}, onSubmit, submitLabel = 'Gợi ý lịch trình', loadPlaces = null, liveErrors = false }) {
   let setup = initial;
   const changed = (next) => {
     setup = next;
@@ -227,6 +227,9 @@ export function setupForm({ initial, onChange = () => {}, onSubmit, submitLabel 
       changed({ ...setup, [target.name]: target.value });
       drawRows();
     }
+    // liveErrors (itinerary editor): the setup problem shows while editing, not only on submit.
+    const problem = liveErrors ? validateSetup(setup) : null;
+    if (problem) fail(problem);
   };
   form.addEventListener('input', onEdit);
   form.addEventListener('change', onEdit);

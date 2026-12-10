@@ -69,8 +69,19 @@ function setCells_(sheet, headers, index, values) {
     if (col === -1) throw new Error('not_migrated');
     var cell = sheet.getRange(index + 2, col + 1);
     if (typeof values[key] === 'string') cell.setNumberFormat('@');
-    cell.setValue(values[key]);
+    cell.setValue(cellValue_(values[key]));
   }
+}
+
+/**
+ * Deletes the given data rows (0-based, below the header) as contiguous ranges, bottom-up. Sheets refuses to
+ * delete every non-frozen row, so a blank row is added at the end first when the deletion would do that.
+ */
+function deleteDataRows_(sheet, indices) {
+  if (!indices.length) return;
+  if (sheet.getMaxRows() - indices.length <= 1) sheet.insertRowsAfter(sheet.getMaxRows(), 1);
+  var ranges = deleteRanges_(indices);
+  for (var i = 0; i < ranges.length; i++) sheet.deleteRows(ranges[i][0], ranges[i][1]);
 }
 
 /**

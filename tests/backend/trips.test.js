@@ -154,3 +154,72 @@ test('trips.create still starts a trip at once and accepts an optional name', ()
   assert.equal(active.name, 'Đi ngay');
   assert.equal(post('trips.create', { ...BASE, name: 'x'.repeat(81), stops: [S('a', 11, 10)] }).error, 'bad_request');
 });
+
+// Review fixes (6628065).
+test('trips.save rejects more than 60 stops and a rest schedule over 40k characters', () => {
+  const { post } = setup();
+  const many = Array.from({ length: 61 }, (_, i) => S(`p${i}`, 11, 10));
+  assert.equal(post('trips.save', { ...BASE, stops: many }).error, 'bad_request');
+  assert.equal(post('trips.save', { ...BASE, stops: many.slice(0, 60) }).ok, true);
+  assert.equal(post('trips.save', { ...BASE, rest: { v: 3, pad: 'x'.repeat(40000) }, stops: [S('a', 11, 10)] }).error, 'bad_request');
+  assert.equal(post('trips.create', { ...BASE, stops: many }).error, 'bad_request');
+});
+
+test('trips.save update writes the Trips row before touching the stops', () => {
+  const { post, trips, stops } = setup();
+  const { tripId } = post('trips.save', { ...BASE, name: 'A', stops: [S('a', 11, 10)] }).data;
+  stops.deleteRows = () => { throw new Error('boom'); };
+  const r = post('trips.save', { ...BASE, tripId, name: 'B', stops: [S('b', 11, 10)] });
+  assert.equal(r.ok, false);
+  assert.equal(trips.data.find((row) => row[0] === tripId)[7], 'B');
+});
+
+test('stop rows are deleted as contiguous ranges, bottom-up', () => {
+  const trips = fakeSheet('Trips', [[...OLD_TRIPS_HEADERS, 'name'], ['p', '2026-12-08T08:00:00+07:00', iso(11, 9), iso(12, 20), '', 'planned', 'x', 'P']]);
+  const stops = fakeSheet('TripStops', [
+    [...STOPS_HEADERS],
+    ['p', '1', 'a', iso(11, 10), iso(11, 11), '', '', '', 'plan'],
+    ['p', '2', 'b', iso(11, 12), iso(11, 13), '', '', '', 'plan'],
+    ['other', '1', 'x', iso(11, 10), iso(11, 11), '', '', '', 'plan'],
+    ['p', '3', 'c', iso(11, 14), iso(11, 15), '', '', '', 'plan'],
+    ['p', '4', 'd', iso(11, 16), iso(11, 17), '', '', '', 'plan'],
+  ]);
+  const { post } = loadBackend({ Trips: trips, TripStops: stops });
+  assert.equal(post('trips.save', { ...BASE, tripId: 'p', stops: [S('z', 11, 10)] }).ok, true);
+  assert.deepEqual(stops.deletes, [[5, 2], [2, 2]]);
+  assert.deepEqual(stops.data.slice(1).filter((r) => r.length).map((r) => [r[0], r[2]]), [['other', 'x'], ['p', 'z']]);
+});
+
+test('replacing every data row of a full sheet does not delete all non-frozen rows', () => {
+  const mk = (status) => {
+    const trips = fakeSheet('Trips', [[...OLD_TRIPS_HEADERS, 'name'], ['t', '2026-12-08T08:00:00+07:00', iso(11, 9), iso(12, 20), '', status, 'x', 'T']]);
+    const data = [[...STOPS_HEADERS], ['t', '1', 'a', iso(11, 10), iso(11, 11), '', '', '', 'plan'], ['t', '2', 'b', iso(11, 12), iso(11, 13), '', '', '', 'plan']];
+    const stops = fakeSheet('TripStops', data, { maxRows: data.length });
+    return { stops, ...loadBackend({ Trips: trips, TripStops: stops }) };
+  };
+  const a = mk('planned');
+  const r1 = a.post('trips.save', { ...BASE, tripId: 't', stops: [S('z', 11, 10)] });
+  assert.equal(r1.ok, true, JSON.stringify(r1));
+  assert.deepEqual(a.get('trips.get', { tripId: 't' }).data.stops.map((s) => s.placeId), ['z']);
+  const b = mk('active');
+  const r2 = b.post('trips.replaceRemainingStops', { tripId: 't', afterSeq: 0, stops: [{ placeId: 'y', plannedArrive: iso(11, 10), plannedLeave: iso(11, 11) }] });
+  assert.equal(r2.ok, true, JSON.stringify(r2));
+  assert.deepEqual(b.get('trips.getActive').data.stops.map((s) => [s.seq, s.placeId]), [[1, 'y']]);
+});
+
+test('formula-like names are stored with a leading apostrophe and read back unchanged', () => {
+  const { get, post, trips } = setup();
+  const name = '=IMPORTXML("http://x","//a")';
+  const { tripId } = post('trips.save', { ...BASE, name, stops: [S('a', 11, 10)] }).data;
+  const row = trips.data.find((r) => r[0] === tripId);
+  assert.equal(row[7], `'${name}`);
+  assert.equal(get('trips.get', { tripId }).data.trip.name, name);
+  assert.equal(get('trips.list').data.find((t) => t.tripId === tripId).name, name);
+  for (const n of ['+1', '-x', '@me']) {
+    post('trips.save', { ...BASE, tripId, name: n, stops: [S('a', 11, 10)] });
+    assert.equal(trips.data.find((r) => r[0] === tripId)[7], `'${n}`);
+    assert.equal(get('trips.get', { tripId }).data.trip.name, n);
+  }
+  // Dates and ordinary text are written as is.
+  assert.equal(row[2], BASE.startAt);
+});

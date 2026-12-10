@@ -1,11 +1,12 @@
 // Editing a saved itinerary (spec 2026-12-11, #/itinerary/:id/edit): stops grouped by trip day, moved,
 // added, removed and re-timed. A user-set arrival is kept as an anchor; every other stop starts at its saved
 // time or later, never before the previous stop's leave + travel; stays follow `Ở lại` like the planner.
-// Warnings (not blocking): closed on arrival, inside an active break, leaving after Giờ về.
+// Warnings (not blocking): closed on arrival, stay meets an active break, leaving after Giờ về, a typed time
+// overlapping the previous stop (kept as typed), arriving before Giờ đến.
 import { DEFAULT_STAY_MIN } from './config.js';
 import { isOpenAt } from './opening-hours.js';
 import { travelMinutes } from './geo.js';
-import { buildRhythm, restEndIn } from './day-rhythm.js';
+import { buildRhythm } from './day-rhythm.js';
 
 const MIN_MS = 60000;
 const DAY_BOUNDARY_MIN = 5 * 60; // an arrival typed before 05:00 is the night after the trip day
@@ -15,7 +16,13 @@ const addMin = (t, m) => new Date(t.getTime() + m * MIN_MS);
 const maxDate = (a, b) => (a > b ? a : b);
 const midnight = (t, days = 0) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + days);
 
-export const EDIT_WARNINGS = { closed: 'Đóng cửa lúc đến', in_break: 'Trong giờ nghỉ', after_end: 'Sau giờ về' };
+export const EDIT_WARNINGS = {
+  closed: 'Đóng cửa lúc đến',
+  in_break: 'Trong giờ nghỉ',
+  after_end: 'Sau giờ về',
+  overlap: 'Trùng giờ với điểm trước',
+  before_start: 'Trước giờ đến',
+};
 
 /**
  * createEditor({places, name, startAt, endAt, rest, stops: [{placeId, arriveAt, leaveAt}]}).
@@ -58,9 +65,12 @@ export function createEditor({ places, name = '', startAt, endAt, rest = {}, sto
         else arriveAt = earliest;
         const leaveAt = addMin(arriveAt, place?.stayMinutes ?? DEFAULT_STAY_MIN);
         const warnings = [];
-        if (place && isOpenAt(place.hours, arriveAt) === false) warnings.push('closed');
-        if (restEndIn(rhythm, arriveAt)) warnings.push('in_break');
+        // No hours = unknown, like the planner (isOpenAt -> null).
+        if (place?.hours && isOpenAt(place.hours, arriveAt) === false) warnings.push('closed');
+        if (rhythm.breaks.some((b) => b.from < leaveAt && arriveAt < b.to)) warnings.push('in_break');
         if (leaveAt > trip.endAt) warnings.push('after_end');
+        if (prev && arriveAt < earliest) warnings.push('overlap');
+        if (arriveAt < trip.startAt) warnings.push('before_start');
         warningCount += warnings.length;
         const stop = { key: it.key, placeId: it.placeId, place, arriveAt, leaveAt, anchored: Boolean(it.anchor), warnings };
         day.stops.push(stop);

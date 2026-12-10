@@ -126,11 +126,7 @@ function tripsSave_(p) {
     }
     var ti = requireVisibleTrip_(trips, p.tripId);
     if (trips.rows[ti].status !== 'planned') throw new Error('not_editable');
-    // Bottom-up so earlier deletions do not shift the rows still to delete.
-    for (var i = stops.rows.length - 1; i >= 0; i--) {
-      if (stops.rows[i].tripId === p.tripId) stops.sheet.deleteRow(i + 2);
-    }
-    appendObjects_(stops.sheet, stops.headers, newStopRows_(p.tripId, 1, p.stops, 'plan'));
+    // The trip row first: if replacing the stops then fails, the trip still says what was asked.
     setCells_(trips.sheet, trips.headers, ti, {
       startAt: p.startAt,
       endAt: p.endAt,
@@ -138,6 +134,10 @@ function tripsSave_(p) {
       name: tripNameOrDefault_(p.name, p.startAt),
       updatedAt: now,
     });
+    var mine = [];
+    for (var i = 0; i < stops.rows.length; i++) if (stops.rows[i].tripId === p.tripId) mine.push(i);
+    deleteDataRows_(stops.sheet, mine);
+    appendObjects_(stops.sheet, stops.headers, newStopRows_(p.tripId, 1, p.stops, 'plan'));
     return { tripId: p.tripId, updatedAt: now };
   });
 }
@@ -199,9 +199,7 @@ function tripsReplaceRemainingStops_(p) {
     var trips = readTrips_();
     var ti = requireActiveTrip_(trips, p.tripId);
     var stops = readStops_();
-    var del = rowsToDeleteForReplace_(stops.rows, p.tripId, p.afterSeq);
-    // Bottom-up so earlier deletions do not shift the rows still to delete.
-    for (var i = del.length - 1; i >= 0; i--) stops.sheet.deleteRow(del[i] + 2);
+    deleteDataRows_(stops.sheet, rowsToDeleteForReplace_(stops.rows, p.tripId, p.afterSeq));
     appendObjects_(stops.sheet, stops.headers, newStopRows_(p.tripId, p.afterSeq + 1, p.stops, 'user_override'));
     return { tripId: p.tripId, updatedAt: touchTrip_(trips, ti, {}) };
   });

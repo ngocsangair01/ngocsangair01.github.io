@@ -149,3 +149,30 @@ test('a time earlier than the previous stop moves the stop to its place in the d
   assert.equal(hhmm(d0[1].arriveAt), '10:30');
   for (let i = 1; i < d0.length; i++) assert.ok(d0[i].arriveAt >= d0[i - 1].leaveAt, `stop ${i} overlaps`);
 });
+
+// Review fixes (6628065).
+test('a typed time that overlaps the previous stop is kept and flagged; before Giờ đến is flagged', () => {
+  const ed = make();
+  const [a, b] = ed.view().days[0].stops; // bún cá 09:30–10:15, nem 11:00
+  ed.setArrive(b.key, '10:00');
+  const d0 = ed.view().days[0].stops;
+  assert.deepEqual(d0.map((x) => x.placeId).slice(0, 2), ['f-10', 'f-09']);
+  assert.equal(hhmm(d0[1].arriveAt), '10:00');
+  assert.ok(d0[1].warnings.includes('overlap'));
+  assert.ok(!d0[0].warnings.includes('overlap'));
+  ed.setArrive(a.key, '08:00'); // the trip starts 09:30
+  assert.ok(ed.view().days[0].stops[0].warnings.includes('before_start'));
+});
+
+test('in_break is flagged when the stay runs into a break, not only on arrival', () => {
+  const ed = make();
+  const k = ed.view().days[0].stops[2].key; // cà phê trứng, Ở lại 90
+  ed.setArrive(k, '13:00'); // 13:00–14:30 crosses the 14:00 lunch break
+  assert.ok(ed.view().days[0].stops.find((x) => x.key === k).warnings.includes('in_break'));
+});
+
+test('a place without hours is not flagged closed (unknown hours)', () => {
+  const places = [...PLACES, { id: 'nh', name: 'không giờ', category: 'Khác', lat: 20.86, lng: 106.68 }];
+  const ed = createEditor({ places, ...TRIP, stops: [s('nh', 11, 10)] });
+  assert.deepEqual(ed.view().days[0].stops[0].warnings, []);
+});

@@ -3,10 +3,10 @@
 // Writes go through the callbacks from app.js (token, confirmations, errors); sheet text only via el().
 import { el } from './dom.js';
 import { fmtTime, fmtDayDate, placeEmoji } from './format.js';
-import { statusLabel, cardActions, tripDateRange, tripAsPlan } from './itineraries.js';
+import { statusLabel, cardActions, tripDateRange, tripAsPlan, editSaveState } from './itineraries.js';
 import { timelineNodes, actionButton } from './plan-detail-view.js';
 import { planCard, renderError } from './plans-view.js';
-import { setupForm, setupFromTrip, toPlanInput, validateSetup } from './setup-view.js';
+import { setupForm, setupFromTrip, toPlanInput } from './setup-view.js';
 import { placePicker } from './must-visit.js';
 import { createEditor, EDIT_WARNINGS } from '../domain/itinerary-editor.js';
 import { generatePlans } from '../domain/planner.js';
@@ -181,10 +181,14 @@ export async function renderItineraryEdit(root, { tripId, trips, loadPlaces, onS
   const form = setupForm({
     initial: setup,
     submitLabel: 'Gợi ý lại',
+    liveErrors: true,
     loadPlaces: async () => places,
     onChange: (next) => {
       setup = next;
-      if (!validateSetup(setup)) {
+      const { canSave } = editSaveState(setup);
+      save.disabled = !canSave;
+      saveHint.hidden = canSave;
+      if (canSave) {
         editor.setTrip(toPlanInput(setup));
         redraw();
       }
@@ -208,6 +212,7 @@ export async function renderItineraryEdit(root, { tripId, trips, loadPlaces, onS
     },
   });
 
+  const saveHint = el('p', { class: 'error', role: 'status', hidden: true }, 'Sửa “Thiết lập chuyến” cho hợp lệ để lưu.');
   const save = actionButton('Lưu', 'primary', async () => {
     if (await onSave({ tripId, ...editor.toSaveInput() })) {
       editor.markSaved();
@@ -227,6 +232,7 @@ export async function renderItineraryEdit(root, { tripId, trips, loadPlaces, onS
     el('label', { class: 'name-field' }, 'Tên', name),
     el('details', { class: 'edit-setup' }, el('summary', {}, el('span', { 'aria-hidden': 'true' }, '⚙️'), 'Thiết lập chuyến'), form, regenBox),
     stopsBox,
+    saveHint,
     el('div', { class: 'sticky-actions two' }, save, cancel),
   );
 }

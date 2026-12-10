@@ -80,3 +80,13 @@ test('tripAsPlan: stored stops grouped by trip day with markers, must-visit flag
   assert.ok(two.days[0].stops[1].travelMin > 0);
   assert.deepEqual(plan.markers.map((m) => m.kind), ['arrive', 'nap', 'nap_end', 'night', 'wake', 'checkout', 'leave']);
 });
+
+test('editor save state: Lưu is off with the setup error while the setup is invalid', async () => {
+  const { editSaveState } = await import('../../trip/js/ui/itineraries.js');
+  const ok = { startAt: '2026-12-11T09:30', endAt: '2026-12-12T15:00', checkOut: '12:00', breakEdits: {}, mustVisit: [], seed: 1 };
+  assert.deepEqual(editSaveState(ok), { canSave: true, error: null });
+  const bad = editSaveState({ ...ok, endAt: '2026-12-11T08:00' });
+  assert.equal(bad.canSave, false);
+  assert.equal(typeof bad.error, 'string');
+  assert.equal(editSaveState({ ...ok, startAt: '' }).canSave, false);
+});

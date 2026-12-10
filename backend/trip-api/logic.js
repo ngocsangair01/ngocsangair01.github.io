@@ -15,6 +15,20 @@ var TRIPS_HEADERS = ['tripId', 'createdAt', 'startAt', 'endAt', 'restWindows', '
 // Saved itineraries (spec 2026-12-11): `name` is appended to the Trips header on the first write that needs it.
 var TRIPS_HEADER_NAME = 'name';
 var TRIP_NAME_MAX = 80;
+var TRIP_STOPS_MAX = 60;
+var REST_JSON_MAX = 40000;
+// A text cell starting with one of these could be read by Sheets as a formula: it is stored with a leading '.
+var FORMULA_START_RE = /^[=+\-@]/;
+
+/** Value as written to a cell: a formula-like string gets a leading apostrophe. */
+function cellValue_(v) {
+  return typeof v === 'string' && FORMULA_START_RE.test(v) ? "'" + v : v;
+}
+
+/** Value as read from a cell: the apostrophe added by cellValue_ is dropped. */
+function cellRead_(v) {
+  return typeof v === 'string' && v.charAt(0) === "'" && FORMULA_START_RE.test(v.slice(1)) ? v.slice(1) : v;
+}
 var TRIP_STOPS_SHEET = 'TripStops';
 var TRIP_STOPS_HEADERS = ['tripId', 'seq', 'placeId', 'plannedArrive', 'plannedLeave', 'actualStartedAt', 'actualDoneAt', 'cost', 'source'];
 
@@ -170,6 +184,8 @@ function validateCreatePayload_(p) {
   if (!isoOk_(p.startAt)) return 'startAt must be an ISO date-time with offset';
   if (!isoOk_(p.endAt)) return 'endAt must be an ISO date-time with offset';
   if (Date.parse(p.endAt) <= Date.parse(p.startAt)) return 'endAt must be after startAt';
+  if (JSON.stringify(p.rest === undefined ? null : p.rest).length > REST_JSON_MAX) return 'rest is too large';
+  if (Array.isArray(p.stops) && p.stops.length > TRIP_STOPS_MAX) return 'at most ' + TRIP_STOPS_MAX + ' stops';
   return validateStops_(p.stops, false);
 }
 
@@ -213,6 +229,21 @@ function listTrips_(tripRows, stopRows) {
   return out.map(function (t) { delete t._created; delete t._row; return t; });
 }
 
+/**
+ * 1-based sheet row ranges [start, count] covering the given 0-based data-row indices, bottom-up, so deleting
+ * them in order never shifts a range still to delete.
+ */
+function deleteRanges_(indices) {
+  var rows = indices.map(function (i) { return i + 2; }).sort(function (a, b) { return b - a; });
+  var out = [];
+  for (var k = 0; k < rows.length; k++) {
+    var last = out[out.length - 1];
+    if (last && rows[k] === last[0] - 1) { last[0] = rows[k]; last[1]++; }
+    else if (!last || rows[k] !== last[0]) out.push([rows[k], 1]);
+  }
+  return out;
+}
+
 /** Header names of `wanted` missing from `headers` (in order). */
 function missingHeaders_(headers, wanted) {
   return wanted.filter(function (h) { return headers.indexOf(h) === -1; });
@@ -248,7 +279,7 @@ function rowsToObjects_(headers, rows) {
   var out = [];
   for (var r = 0; r < rows.length; r++) {
     var o = {};
-    for (var c = 0; c < headers.length; c++) o[headers[c]] = rows[r][c];
+    for (var c = 0; c < headers.length; c++) o[headers[c]] = cellRead_(rows[r][c]);
     out.push(o);
   }
   return out;
@@ -258,7 +289,7 @@ function objectToRow_(headers, obj) {
   var row = [];
   for (var c = 0; c < headers.length; c++) {
     var v = obj[headers[c]];
-    row.push(v === undefined || v === null ? '' : v);
+    row.push(v === undefined || v === null ? '' : cellValue_(v));
   }
   return row;
 }

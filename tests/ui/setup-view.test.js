@@ -106,3 +106,10 @@ test('loadSetup keeps a saved v3 setup and drops malformed edits', () => {
   assert.equal(s.checkOut, '10:30');
   assert.deepEqual(Object.keys(s.breakEdits), ['lunch:2026-12-09']);
 });
+
+test('validateSetup rejects an active lunch break whose end is not after its start', () => {
+  const s = setup('2026-12-09T10:00', '2026-12-10T15:00', { breakEdits: { 'lunch:2026-12-09': { on: true, start: '17:00', end: '14:00' } } });
+  assert.equal(validateSetup(s), 'Giờ kết thúc nghỉ trưa phải sau giờ bắt đầu');
+  s.breakEdits['lunch:2026-12-09'].on = false;
+  assert.equal(validateSetup(s), null);
+});

@@ -108,6 +108,7 @@ export function validateSetup(setup) {
   if (endAt <= startAt) return 'Thời gian kết thúc phải sau thời gian bắt đầu';
   if (endAt - startAt < MIN_TRIP_MIN * 60000) return 'Khoảng thời gian quá ngắn';
   if (rest.breaks.some((b) => b.on && !(isTime(b.start) && isTime(b.end)))) return 'Hãy chọn giờ nghỉ';
+  if (rest.breaks.some((b) => b.on && b.kind === 'lunch' && b.end <= b.start)) return 'Giờ kết thúc nghỉ trưa phải sau giờ bắt đầu';
   if (nightsBetween(startAt, endAt) > 0 && !isTime(rest.checkOut)) return 'Hãy chọn giờ trả phòng';
   return null;
 }
@@ -131,7 +132,7 @@ const checkoutRow = (setup) =>
     'div',
     { class: 'break-row checkout' },
     el('p', { class: 'break-title' }, el('span', { class: 'break-name' }, 'Trả phòng'), el('span', { class: 'break-date' }, fmtDayDate(parseLocalInput(setup.endAt)))),
-    el('div', { class: 'times' }, el('label', {}, 'Giờ', el('input', { type: 'time', name: 'checkOut', value: setup.checkOut, required: true }))),
+    el('div', { class: 'times' }, el('label', {}, 'Giờ', el('input', { type: 'time', name: 'checkOut', value: setup.checkOut, required: true, 'aria-label': 'Giờ trả phòng' }))),
   );
 
 /** Render the setup form; onSubmit(setup) runs after validation and saving. */

@@ -4,7 +4,7 @@ import { NEAR_CLOSE_MIN, MEAL_GAP_MIN, DEPART_BUFFER_MIN, FILLING_KINDS, KIND_RA
 import { plannableOpenAt, minutesUntilClose, plannableNextOpenAt } from './opening-hours.js';
 import { travelMinutes } from './geo.js';
 import { matchKind } from './kinds.js';
-import { buildRhythm, planMarkers } from './day-rhythm.js';
+import { buildRhythm, planMarkers, restStartAfter } from './day-rhythm.js';
 import { prune, selectDiverse } from './plan-diversity.js';
 
 const MIN_MS = 60000;
@@ -45,7 +45,10 @@ function tryStop(state, place, slot, ctx) {
   if (open === false || arrive > slot.to || arrive >= ctx.endAt) return null;
 
   const warnings = [];
-  const planned = addMin(arrive, place.stayMinutes);
+  let planned = addMin(arrive, place.stayMinutes);
+  // A stay running into a break is cut at the break start (ăn đêm leaves before the night break).
+  const restStart = restStartAfter(ctx.rhythm, arrive);
+  if (restStart && restStart < planned) planned = restStart;
   let leave = planned;
   const untilClose = minutesUntilClose(place.hours, arrive);
   if (untilClose !== null) {
@@ -164,9 +167,9 @@ function toPlan(state, rhythm, rank, fresh) {
 
 /**
  * Generate up to MAX_PLANS distinct itineraries.
- * rest: {v: 2, checkIn, checkOut, wake} (anything else = no hotel). from: continue after a place
+ * rest: the trip's stored rest (v3 schedule, v2 hotel or v1 windows; anything else = no breaks). from: continue after a place
  * ({placeId, at, visitedIds, usedKeysToday, lastMealAt}). tripStartAt: the trip's real start when re-planning
- * from a later startAt, so days, checkout and the hotel rest match the trip.
+ * from a later startAt, so days, checkout and the breaks match the trip.
  * @returns {Array<{id, signature, days: Array<{index, stops}>, markers, mainFilled, warningCount}>}
  */
 export function generatePlans({ places, startAt, endAt, rest = {}, rng = Math.random, from = null, tripStartAt = null }) {
@@ -175,11 +178,12 @@ export function generatePlans({ places, startAt, endAt, rest = {}, rng = Math.ra
   }
   if (endAt <= startAt) throw new RangeError('generatePlans: endAt must be after startAt');
 
-  // A re-plan keeps the whole trip's rhythm (checkout, hotel rest); startAt is then only the search start.
+  // A re-plan keeps the whole trip's rhythm (checkout, breaks); startAt is then only the search start.
   const rhythmStart = tripStartAt && tripStartAt < startAt ? tripStartAt : startAt;
   const rhythm = buildRhythm({ startAt: rhythmStart, endAt, rest });
   const ctx = {
     slots: rhythm.slots,
+    rhythm,
     endAt,
     rng,
     lastDay: rhythm.lastDay,

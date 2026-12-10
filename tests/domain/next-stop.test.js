@@ -236,3 +236,31 @@ test('replanTail on the arrival day keeps the hotel rest free (re-plan at 13:00 
     }
   }
 });
+
+// Rest schedule (v3): re-plans respect the active breaks; the chosen stop is cut at a break start.
+const V3 = {
+  v: 3,
+  checkOut: '12:00',
+  breaks: [
+    { kind: 'lunch', date: '2026-12-11', on: true, start: '14:00', end: '17:00' },
+    { kind: 'night', date: '2026-12-11', on: true, start: '00:30', end: '09:00' },
+  ],
+};
+
+test('replanTail (v3): the chosen stop is cut at the lunch-break start; nothing starts in a break', () => {
+  const stops = replan({ tripStartAt: at(11, 9, 30), endAt: at(12, 15), rest: V3, visitedIds: ['f-09'], usedKeysToday: ['Nem'], chosenPlaceId: 'f-07', now: at(11, 13, 30), lastMealAt: at(11, 11) });
+  assert.equal(stops[0].placeId, 'f-07');
+  assert.deepEqual(stops[0].leaveAt, at(11, 14));
+  for (const s of stops.slice(1)) {
+    assert.ok(!(s.arriveAt < at(11, 17) && at(11, 14) < s.leaveAt), `${s.slot} ${s.arriveAt}`);
+    assert.ok(!(s.arriveAt < at(12, 9) && at(12, 0, 30) < s.leaveAt), `${s.slot} ${s.arriveAt}`);
+  }
+  assert.ok(stops.some((s) => s.arriveAt.getDate() === 12 && s.arriveAt >= at(12, 9)), 'expected next-day stops from 09:00');
+});
+
+test('replanTail (v3): with the lunch break off, the afternoon goes on after 14:00', () => {
+  const off = { ...V3, breaks: V3.breaks.map((b) => (b.kind === 'lunch' ? { ...b, on: false } : b)) };
+  const stops = replan({ tripStartAt: at(11, 9, 30), endAt: at(12, 15), rest: off, visitedIds: ['f-09'], usedKeysToday: ['Nem'], chosenPlaceId: 'f-07', now: at(11, 13, 30), lastMealAt: at(11, 11) });
+  assert.ok(stops[0].leaveAt > at(11, 14));
+  assert.ok(stops.slice(1).some((s) => s.arriveAt >= at(11, 14) && s.arriveAt < at(11, 17)), stops.map((s) => s.arriveAt.toTimeString().slice(0, 5)).join(','));
+});

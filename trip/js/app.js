@@ -62,9 +62,9 @@ let plansMemo = { key: null, value: null };
 async function loadPlans() {
   const places = await loadPlaces();
   const setup = loadSetup(storage);
-  const key = JSON.stringify([setup.startAt, setup.endAt, setup.hotel, setup.seed]);
+  const { startAt, endAt, rest } = toPlanInput(setup);
+  const key = JSON.stringify([setup.startAt, setup.endAt, rest, setup.seed]);
   if (plansMemo.key !== key || plansMemo.places !== places) {
-    const { startAt, endAt, rest } = toPlanInput(setup);
     const plans = startAt && endAt && endAt > startAt ? generatePlans({ places, startAt, endAt, rest, rng: mulberry32(setup.seed) }) : [];
     plansMemo = { key, places, value: { places, plans } };
   }

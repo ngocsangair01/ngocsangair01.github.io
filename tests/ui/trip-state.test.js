@@ -259,9 +259,9 @@ test('shiftTail v2: a stop pushed into the hotel rest starts at rest end (arriva
   assert.deepEqual(times(shiftTail(hotelTail('13:50'), placesById, HOTEL, TRIP)), [[1, '12:00', '13:00'], [2, '17:00', '18:00'], [3, '18:20', '19:20']]);
 });
 
-test('shiftTail v2: a stop starting before the rest may run into it (like the planner)', () => {
-  // a done 13:30 -> b 13:50-14:50 (stay crosses check-in); c 15:10 is inside the rest -> 17:00.
-  assert.deepEqual(times(shiftTail(hotelTail('13:30'), placesById, HOTEL, TRIP)), [[1, '12:00', '13:00'], [2, '13:50', '14:50'], [3, '17:00', '18:00']]);
+test('shiftTail v2: a stop starting before the rest is cut at the rest start (like the planner)', () => {
+  // a done 13:30 -> b 13:50, cut at 14:00; c 14:20 is inside the rest -> 17:00.
+  assert.deepEqual(times(shiftTail(hotelTail('13:30'), placesById, HOTEL, TRIP)), [[1, '12:00', '13:00'], [2, '13:50', '14:00'], [3, '17:00', '18:00']]);
 });
 
 test('shiftTail v2: middle days rest too; the leaving day does not', () => {
@@ -271,4 +271,34 @@ test('shiftTail v2: middle days rest too; the leaving day does not', () => {
 
 test('shiftTail v2 without trip dates or with v1 rest keeps the old behaviour', () => {
   assert.deepEqual(times(shiftTail(hotelTail('13:50'), placesById, HOTEL)).map((t) => t[1]), ['12:00', '14:10', '15:30']);
+});
+
+// v3 rest schedule: per-night breaks; a toggled-off break is free time; the night break end starts the next day.
+const V3 = {
+  v: 3,
+  checkOut: '12:00',
+  breaks: [
+    { kind: 'lunch', date: '2026-12-09', on: false, start: '14:00', end: '17:00' },
+    { kind: 'night', date: '2026-12-09', on: true, start: '00:30', end: '09:00' },
+    { kind: 'lunch', date: '2026-12-10', on: true, start: '13:00', end: '16:00' },
+    { kind: 'night', date: '2026-12-10', on: true, start: '23:00', end: '08:00' },
+  ],
+};
+
+test('shiftTail v3: an off lunch break is ignored, an on one moves the stop to its end', () => {
+  assert.deepEqual(times(shiftTail(hotelTail('13:50'), placesById, V3, TRIP)).map((t) => t[1]), ['12:00', '14:10', '15:30']);
+  assert.deepEqual(times(shiftTail(hotelTail('12:50', '10'), placesById, V3, TRIP)).map((t) => t[1]), ['12:00', '16:00', '17:20']);
+});
+
+test('shiftTail v3: a stop pushed past 00:30 waits for the night break end (09:00)', () => {
+  const stops = [
+    stop(1, 'a', { plannedArrive: '2026-12-09T23:00:00+07:00', plannedLeave: '2026-12-10T00:00:00+07:00', actualDoneAt: '2026-12-10T00:20:00+07:00' }),
+    stop(2, 'b', { plannedArrive: '2026-12-10T09:00:00+07:00', plannedLeave: '2026-12-10T10:00:00+07:00' }),
+  ];
+  assert.deepEqual(times(shiftTail(stops, placesById, V3, TRIP))[1], [2, '09:00', '10:00']);
+});
+
+test('shiftTail with trip dates maps v1 windows to per-night breaks', () => {
+  const v1 = { lunch: { start: '14:00', end: '17:00' } };
+  assert.deepEqual(times(shiftTail(hotelTail('13:50'), placesById, v1, TRIP)).map((t) => t[1]), ['12:00', '17:00', '18:20']);
 });

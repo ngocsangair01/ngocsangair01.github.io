@@ -6,6 +6,7 @@ import { isOpenAt, minutesUntilClose } from '../../trip/js/domain/opening-hours.
 import { SLOTS, FILLING_KINDS, MEAL_GAP_MIN } from '../../trip/js/domain/config.js';
 import { mapPlaces } from '../../trip/js/data/sheet-v1-mapper.js';
 import { DEMO_ROWS } from '../fixtures/hp-rows.js';
+import { scheduleOf, breakIntervals, defaultBreaks, applyEdits } from '../../trip/js/domain/rest-schedule.js';
 import { PLACES, place } from '../fixtures/places.js';
 
 // 2026-12-11 is a Friday.
@@ -51,7 +52,8 @@ function inWindow(stop, startAt) {
   return slot && m >= from && m <= hhmm(slot.to);
 }
 
-function assertInvariants(name, { startAt, endAt }, plans, { fresh = true } = {}) {
+function assertInvariants(name, { startAt, endAt, rest }, plans, { fresh = true, tripStartAt = startAt } = {}) {
+  const breaks = breakIntervals(scheduleOf(rest, tripStartAt, endAt), tripStartAt, endAt);
   assert.ok(plans.length <= 5, `${name}: ${plans.length} plans`);
   assert.equal(new Set(plans.map((p) => p.signature)).size, plans.length, `${name}: duplicate signatures`);
   for (const plan of plans) {
@@ -91,6 +93,8 @@ function assertInvariants(name, { startAt, endAt }, plans, { fresh = true } = {}
         const close = stop.arriveAt.getTime() + minutesUntilClose(p.hours, stop.arriveAt) * MIN;
         assert.equal(stop.leaveAt.getTime(), close, `${where}: leaveAt != close time`);
       }
+      // Rest schedule: no stop starts inside an active break, and a stay is cut at the break start.
+      for (const b of breaks) assert.ok(!(stop.arriveAt < b.to && b.from < stop.leaveAt), `${where}: overlaps ${b.kind} ${b.from}–${b.to}`);
       prev = stop;
     }
     for (const day of plan.days) {
@@ -191,7 +195,7 @@ test('arrival before 08:30 keeps breakfast on day 0', () => {
 test('markers carry their trip-day index', () => {
   const [plan] = run(SCENARIOS.arriveAndLeave);
   const dayOf = (kind) => plan.markers.find((m) => m.kind === kind).day;
-  assert.deepEqual(['arrive', 'checkin', 'rest_end', 'sleep', 'checkout', 'leave'].map(dayOf), [0, 0, 0, 0, 1, 1]);
+  assert.deepEqual(['arrive', 'nap', 'nap_end', 'night', 'wake', 'checkout', 'leave'].map(dayOf), [0, 0, 0, 0, 1, 1, 1]);
 });
 
 test('(b) meal-only places: consecutive meals are >= 120 minutes apart', () => {
@@ -219,54 +223,112 @@ test('(d) a 03:30–04:30 range returns only always-open places or [] without th
 });
 
 const markerAt = (plan, kind) => plan.markers.filter((m) => m.kind === kind).map((m) => m.at.getTime());
+const V3 = (startAt, endAt, edits = {}, checkOut = '12:00') => ({ v: 3, checkOut, breaks: applyEdits(defaultBreaks(startAt, endAt), edits) });
 
-test('(e) markers: arrive, check-in, rest end, sleep, checkout and leave at the right times', () => {
+test('(e) markers: arrive, nghỉ trưa, hết nghỉ trưa, nghỉ đêm, thức dậy, trả phòng, leave', () => {
   const [plan] = run(SCENARIOS.arriveAndLeave);
-  const day0 = plan.days.find((d) => d.index === 0).stops;
   assert.deepEqual(markerAt(plan, 'arrive'), [at(11, 9, 30).getTime()]);
-  assert.deepEqual(markerAt(plan, 'checkin'), [at(11, 14).getTime()]);
-  assert.deepEqual(markerAt(plan, 'rest_end'), [at(11, 17).getTime()]);
-  assert.deepEqual(markerAt(plan, 'sleep'), [day0.at(-1).leaveAt.getTime()]);
+  assert.deepEqual(markerAt(plan, 'nap'), [at(11, 14).getTime()]);
+  assert.deepEqual(markerAt(plan, 'nap_end'), [at(11, 17).getTime()]);
+  assert.deepEqual(markerAt(plan, 'night'), [at(11, 23).getTime()]);
+  assert.deepEqual(markerAt(plan, 'wake'), [at(12, 8).getTime()]);
   assert.deepEqual(markerAt(plan, 'checkout'), [at(12, 12).getTime()]);
   assert.deepEqual(markerAt(plan, 'leave'), [at(12, 15).getTime()]);
-  for (const m of plan.markers) assert.equal(typeof m.label, 'string');
-  assert.equal(plan.markers.find((m) => m.kind === 'checkin').label, 'Nhận phòng & nghỉ');
+  const label = (kind) => plan.markers.find((m) => m.kind === kind).label;
+  assert.deepEqual(['nap', 'nap_end', 'night', 'wake', 'checkout', 'leave'].map(label), ['Nghỉ trưa', 'Hết nghỉ trưa', 'Nghỉ đêm', 'Thức dậy', 'Trả phòng', 'Lên đường về']);
+  for (const kind of ['checkin', 'rest', 'rest_end', 'sleep']) assert.deepEqual(markerAt(plan, kind), [], kind);
 });
 
-test('(e) a middle day rests at the hotel from check-in to 17:00; nothing starts meanwhile', () => {
+test('(e) every night-day rests 14:00–17:00 (not the leaving day); nothing starts meanwhile', () => {
   const plans = run(SCENARIOS.threeDays);
   const [plan] = plans;
-  assert.deepEqual(markerAt(plan, 'rest_end'), [at(11, 17).getTime(), at(12, 17).getTime()]);
-  assert.deepEqual(markerAt(plan, 'rest'), [at(12, 14).getTime()]);
+  assert.deepEqual(markerAt(plan, 'nap'), [at(11, 14).getTime(), at(12, 14).getTime()]);
+  assert.deepEqual(markerAt(plan, 'nap_end'), [at(11, 17).getTime(), at(12, 17).getTime()]);
+  assert.deepEqual(markerAt(plan, 'night'), [at(11, 23).getTime(), at(12, 23).getTime()]);
   assert.deepEqual(markerAt(plan, 'checkout'), [at(13, 12).getTime()]);
-  assert.equal(markerAt(plan, 'sleep').length, 2);
   for (const p of plans) {
     for (const s of allStops(p)) {
       const m = minuteOf(s.arriveAt);
       if (s.arriveAt.getDate() !== 13) assert.ok(!(m >= 14 * 60 && m < 17 * 60), `${p.id}: ${s.slot} at ${s.arriveAt}`);
     }
   }
-  // The leaving day has no rest: its afternoon may go on after 14:00.
   assert.equal(plan.days.length, 3);
 });
 
-test('(e) arriving after check-in time: check-in at arrival, no rest that day', () => {
-  const [plan] = run({ startAt: at(11, 15, 30), endAt: at(12, 12), rest: HOTEL });
-  assert.deepEqual(markerAt(plan, 'checkin'), [at(11, 15, 30).getTime()]);
-  assert.deepEqual(markerAt(plan, 'rest_end'), []);
-  assert.equal(plan.markers.find((m) => m.kind === 'checkin').label, 'Nhận phòng');
+test('arrival 15:00: the lunch break is clipped to 15:00–17:00; arrival 18:00: that lunch break is dropped', () => {
+  const [p15] = run({ startAt: at(11, 15), endAt: at(12, 15), rest: V3(at(11, 15), at(12, 15)) });
+  assert.deepEqual(markerAt(p15, 'nap'), [at(11, 15).getTime()]);
+  assert.deepEqual(markerAt(p15, 'nap_end'), [at(11, 17).getTime()]);
+  for (const s of p15.days[0].stops) assert.ok(s.arriveAt >= at(11, 17), `${s.slot} at ${s.arriveAt}`);
+  const [p18] = run({ startAt: at(11, 18), endAt: at(12, 15), rest: V3(at(11, 18), at(12, 15)) });
+  assert.deepEqual(markerAt(p18, 'nap'), []);
+  assert.deepEqual(markerAt(p18, 'night'), [at(11, 23).getTime()]);
 });
 
-test('(e) a day trip and a trip without hotel settings have no hotel markers', () => {
+test('a toggled-off lunch break lets a slot be filled between 14:00 and 17:00', () => {
+  const scenario = { startAt: at(11, 9, 30), endAt: at(12, 15), rest: V3(at(11, 9, 30), at(12, 15), { 'lunch:2026-12-11': { on: false, start: '14:00', end: '17:00' } }) };
+  const plans = run(scenario);
+  assertInvariants('lunchOff', scenario, plans);
+  assert.ok(plans.some((p) => p.days[0].stops.some((s) => minuteOf(s.arriveAt) >= 14 * 60 && minuteOf(s.arriveAt) < 17 * 60)), 'no stop in 14:00–17:00');
+  assert.deepEqual(markerAt(plans[0], 'nap'), []);
+});
+
+test('night break 00:30 → 09:00: ăn đêm until 00:30, the next day starts at 09:00', () => {
+  const rest = V3(at(11, 9, 30), at(12, 15), { 'night:2026-12-11': { on: true, start: '00:30', end: '09:00' } });
+  const scenario = { startAt: at(11, 9, 30), endAt: at(12, 15), rest };
+  const plans = run(scenario);
+  assertInvariants('lateNight', scenario, plans);
+  for (const plan of plans) {
+    for (const s of plan.days.find((d) => d.index === 1)?.stops ?? []) assert.ok(s.arriveAt >= at(12, 9), `${plan.id}: ${s.slot} at ${s.arriveAt}`);
+    for (const s of plan.days[0].stops) assert.ok(s.leaveAt <= at(12, 0, 30), `${plan.id}: ${s.slot} leaves ${s.leaveAt}`);
+  }
+  // A late-only place opening at 23:30 fits before a 00:30 night break, not before the default 23:00 one.
+  const owl = place({ id: 'owl', category: 'Khác', name: 'cháo đêm', hours: '23:30–03:00', lat: 20.86, lng: 106.68, kinds: ['late'] });
+  const owlStop = (r) => generatePlans({ places: [owl], startAt: at(11, 21), endAt: at(12, 15), rest: r, rng: mulberry32(1) }).flatMap(allStops)[0];
+  const ok = owlStop(rest);
+  assert.ok(ok && ok.arriveAt >= at(11, 23, 30) && ok.leaveAt <= at(12, 0, 30), String(ok?.arriveAt));
+  assert.equal(owlStop(V3(at(11, 9, 30), at(12, 15))), undefined);
+  assert.deepEqual(markerAt(plans[0], 'night'), [at(12, 0, 30).getTime()]);
+  assert.deepEqual(markerAt(plans[0], 'wake'), [at(12, 9).getTime()]);
+});
+
+test('a toggled-off night break: the next day starts at 08:00 and ăn đêm runs to 00:30', () => {
+  const rest = V3(at(11, 9, 30), at(12, 15), { 'night:2026-12-11': { on: false, start: '23:00', end: '10:00' } });
+  const [plan] = run({ startAt: at(11, 9, 30), endAt: at(12, 15), rest });
+  assert.deepEqual(markerAt(plan, 'night'), []);
+  assert.equal(plan.days[1].stops[0].slot, 'breakfast');
+  assert.ok(plan.days[1].stops[0].arriveAt >= at(12, 8) && plan.days[1].stops[0].arriveAt < at(12, 10));
+});
+
+test('a stop running into a break is cut at the break start (old rule)', () => {
+  const always = place({ id: 'cut-1', category: 'Nước', name: 'trà', hours: 'Mở cả ngày', lat: 20.86, lng: 106.68, stay: 150, kinds: ['drink'] });
+  const meal = place({ id: 'cut-0', category: 'Bún', name: 'bún', hours: 'Mở cả ngày', lat: 20.861, lng: 106.68 });
+  const plans = generatePlans({ places: [meal, always], startAt: at(11, 9, 30), endAt: at(12, 15), rest: V3(at(11, 9, 30), at(12, 15)), rng: mulberry32(1) });
+  const tea = plans.flatMap(allStops).find((s) => s.placeId === 'cut-1' && s.arriveAt.getDate() === 11 && s.arriveAt < at(11, 14));
+  assert.ok(tea, 'expected the drink before the lunch break');
+  assert.ok(tea.leaveAt <= at(11, 14), String(tea.leaveAt));
+});
+
+test('a day trip and trips without breaks have no rest markers', () => {
   for (const scenario of [SCENARIOS.dayTrip, SCENARIOS.noHotel, SCENARIOS.legacyRest]) {
     const [plan] = run(scenario);
-    for (const kind of ['checkin', 'rest', 'rest_end', 'checkout']) assert.deepEqual(markerAt(plan, kind), [], kind);
+    for (const kind of ['nap', 'nap_end', 'night', 'wake', 'checkout']) assert.deepEqual(markerAt(plan, kind), [], kind);
     assert.deepEqual(markerAt(plan, 'arrive'), [scenario.startAt.getTime()]);
     assert.deepEqual(markerAt(plan, 'leave'), [scenario.endAt.getTime()]);
   }
 });
 
-test('the next day starts at the wake-up time', () => {
+test('v1 stored rest: breaks follow the v1 times on night-days', () => {
+  const rest = { lunch: { start: '12:00', end: '14:00' }, night: { start: '22:00', end: '09:00' } };
+  const scenario = { startAt: at(11, 9, 30), endAt: at(12, 20), rest };
+  const plans = run(scenario);
+  assertInvariants('v1', scenario, plans);
+  assert.deepEqual(markerAt(plans[0], 'nap'), [at(11, 12).getTime()]);
+  assert.deepEqual(markerAt(plans[0], 'wake'), [at(12, 9).getTime()]);
+  assert.deepEqual(markerAt(plans[0], 'checkout'), []);
+});
+
+test('the next day starts at the wake-up time (v2 wake = night end)', () => {
   const plans = run({ ...SCENARIOS.arriveAndLeave, rest: { ...HOTEL, wake: '09:00' } });
   for (const plan of plans) {
     for (const s of plan.days.find((d) => d.index === 1)?.stops ?? []) assert.ok(s.arriveAt >= at(12, 9), `${plan.id}: ${s.slot} at ${s.arriveAt}`);

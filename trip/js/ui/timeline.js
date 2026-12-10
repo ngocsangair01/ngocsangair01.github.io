@@ -6,11 +6,11 @@ const MIN_IDLE_SHOWN = 10;
 
 export const MARKER_ICONS = {
   arrive: '🚆',
-  checkin: '🏨',
-  rest: '🏨',
-  rest_end: '⏰',
+  nap: '🛏',
+  nap_end: '⏰',
+  night: '😴',
+  wake: '☀️',
   checkout: '🏨',
-  sleep: '😴',
   leave: '🚆',
 };
 

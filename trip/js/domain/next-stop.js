@@ -3,8 +3,7 @@ import { NEAR_CLOSE_MIN, MEAL_GAP_MIN } from './config.js';
 import { isOpenAt, plannableOpenAt, minutesUntilClose } from './opening-hours.js';
 import { travelMinutes } from './geo.js';
 import { generatePlans } from './planner.js';
-import { nextRestStart } from './rest-windows.js';
-import { buildRhythm, nextSlot } from './day-rhythm.js';
+import { buildRhythm, nextSlot, restStartAfter } from './day-rhythm.js';
 import { matchKind, isFillingPlace, isMealOnly } from './kinds.js';
 
 const MIN_MS = 60000;
@@ -30,7 +29,7 @@ function arrivalWarnings(place, arriveAt, from) {
  * Every remaining place, ordered: planned next stop, places fitting the next slot (`Hợp khung …`), other open,
  * other closed, same category as the last place. Within a group, meal-only places arriving less than
  * MEAL_GAP_MIN after the last meal (`early`, "Hơi sớm, vừa ăn no") go after the others.
- * rest / tripStartAt / endAt locate the slots (hotel rest included); lastMealAt is the last "bữa no" end.
+ * rest / tripStartAt / endAt locate the slots (rest breaks included); lastMealAt is the last "bữa no" end.
  */
 export function rankNextStops({ places, lastPlace, now, plannedNextId, visitedIds, rest = {}, tripStartAt = null, endAt = null, lastMealAt = null }) {
   const skip = new Set([...visitedIds, lastPlace.id]);
@@ -65,12 +64,13 @@ export function rankNextStops({ places, lastPlace, now, plannedNextId, visitedId
 export const sameCategoryPrompt = (lastPlace) =>
   `Bạn vừa sử dụng ${lastPlace.diversityLabel}, có muốn tiếp tục sử dụng?`;
 
-function chosenStop(chosen, last, now, rest) {
+// The chosen place's stop; its stay is cut at the next active break (the trip's rhythm).
+function chosenStop(chosen, last, now, rhythm) {
   const travelMin = last ? travelMinutes(coords(last), coords(chosen)).minutes : 0;
   const arriveAt = addMin(now, travelMin);
   const warnings = arrivalWarnings(chosen, arriveAt, last);
   let leaveAt = addMin(arriveAt, chosen.stayMinutes);
-  const restStart = nextRestStart(rest, arriveAt);
+  const restStart = restStartAfter(rhythm, arriveAt);
   if (restStart && restStart < leaveAt) leaveAt = restStart;
   const untilClose = minutesUntilClose(chosen.hours, arriveAt);
   if (untilClose !== null && addMin(arriveAt, untilClose) < leaveAt) {
@@ -89,7 +89,8 @@ export function replanTail({ places, visitedIds, usedKeysToday, chosenPlaceId, n
   const chosen = places.find((p) => p.id === chosenPlaceId);
   if (!chosen) throw new RangeError(`replanTail: unknown place ${chosenPlaceId}`);
   const last = places.find((p) => p.id === visitedIds.at(-1)) ?? null;
-  const first = chosenStop(chosen, last, now, rest);
+  const tripStart = tripStartAt && tripStartAt < now ? tripStartAt : now;
+  const first = chosenStop(chosen, last, now, buildRhythm({ startAt: tripStart, endAt, rest }));
   let plans;
   try {
     plans = generatePlans({

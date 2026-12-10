@@ -22,9 +22,11 @@ export const FILLING_KINDS = ['breakfast', 'meal', 'late'];
 export const DEFAULT_STAY_BY_KIND = { breakfast: 45, meal: 60, snack: 30, drink: 90, fun: 120, late: 45 };
 // Minimum minutes from leaving one "bữa no" to arriving at the next.
 export const MEAL_GAP_MIN = 120;
-// Hotel defaults (setup form) and the end of the afternoon rest at the hotel.
-export const DEFAULT_HOTEL = { checkIn: '14:00', checkOut: '12:00', wake: '08:00' };
-export const REST_END = '17:00';
+// Rest schedule (spec update "Lịch nghỉ"): defaults of the per-night rows, checkout on the leaving day, and the
+// start of a trip day when the previous night's break is off (or there is none).
+export const DEFAULT_BREAKS = { lunch: { start: '14:00', end: '17:00' }, night: { start: '23:00', end: '08:00' } };
+export const DEFAULT_CHECKOUT = '12:00';
+export const DEFAULT_WAKE = '08:00';
 // A slot whose arrival window is cut shorter than this (by arrival/leave/rest) is dropped.
 export const SLOT_MIN_WINDOW_MIN = 45;
 // Day slots in order. from/to: arrival window ('24:30' = 00:30 next day). kinds: preference left to right.

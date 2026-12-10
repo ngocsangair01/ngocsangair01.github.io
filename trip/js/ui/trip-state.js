@@ -6,7 +6,7 @@ import { plannableOpenAt, plannableNextOpenAt } from '../domain/opening-hours.js
 import { ApiError } from '../data/apps-script-client.js';
 import { isoVnOrString } from '../data/iso.js';
 import { isFillingPlace } from '../domain/kinds.js';
-import { buildRhythm, napEndAt } from '../domain/day-rhythm.js';
+import { buildRhythm, restEndIn, restStartAfter } from '../domain/day-rhythm.js';
 
 const MIN_MS = 60000;
 const addMin = (t, min) => new Date(t.getTime() + min * MIN_MS);
@@ -54,7 +54,8 @@ export function parseCostK(text) {
 
 /**
  * The trip's rest value as an object ({} when none); tolerates the sheet's JSON string form.
- * v1 trips hold {lunch, night} windows, v2 trips {v: 2, checkIn, checkOut, wake} (the planner reads v1 as no hotel).
+ * v1 trips hold {lunch, night} windows, v2 trips {v: 2, checkIn, checkOut, wake}, v3 trips {v: 3, checkOut, breaks}
+ * (all read by domain/rest-schedule.js scheduleOf).
  */
 export function restOf(trip) {
   let rest = trip?.restWindows ?? null;
@@ -102,21 +103,20 @@ export function applyReplace(state, afterSeq, stops) {
 /**
  * Display-only re-timing of the not-done stops from what actually happened (spec 7.5, ruling R18).
  * Starts at the last actualDoneAt (or the current stop's actualStartedAt); each stop arrives at the previous
- * leave + travel, moved out of rest windows (v1) or the hotel rest (v2, needs trip {startAt, endAt}) and past
- * closed hours, and leaves after its stay, cut at the next v1 rest start.
+ * leave + travel, moved out of the active rest breaks and past closed hours, and leaves after its stay, cut at
+ * the next break start — the planner's rules. With trip {startAt, endAt} the breaks come from the trip's rest
+ * (v3 schedule, v2 hotel or v1 windows mapped per night); without it, v1 daily windows are used as before.
  * A stop never moves onto an earlier trip day than planned (the gap is a night, not free time).
  * Nothing is persisted, so every device derives the same times from the same sheet rows.
  */
 export function shiftTail(stops, placesById, rest, trip = null) {
   const sorted = [...stops].sort(bySeq);
-  // v2 hotel rest depends on the trip dates; moved out of it like the planner (stays may run into it).
   const start = trip ? new Date(trip.startAt) : null;
   const end = trip ? new Date(trip.endAt) : null;
-  const rhythm = rest?.v === 2 && start && end && end > start ? buildRhythm({ startAt: start, endAt: end, rest }) : null;
-  const outOfRest = (t) => {
-    const v1 = restEndAt(rest, t) ?? t;
-    return rhythm ? napEndAt(rhythm, v1) ?? v1 : v1;
-  };
+  const rhythm = start && end && end > start ? buildRhythm({ startAt: start, endAt: end, rest }) : null;
+  const outOfRest = (t) => (rhythm ? restEndIn(rhythm, t) : restEndAt(rest, t)) ?? t;
+  const restAfter = (t) => (rhythm ? restStartAfter(rhythm, t) : nextRestStart(rest, t));
+  const dayOf = (t) => (rhythm ? rhythm.dayIndexOf(t) : dayKeyOf(rest, t));
   const last = sorted.filter(isDone).at(-1) ?? null;
   const first = sorted.find((s) => !isDone(s));
   if (!first || (!last && !first.actualStartedAt)) return stops;
@@ -137,10 +137,10 @@ export function shiftTail(stops, placesById, rest, trip = null) {
         arrive = outOfRest(arrive);
       }
       const planned = new Date(s.plannedArrive);
-      if (!Number.isNaN(planned.getTime()) && dayKeyOf(rest, arrive) < dayKeyOf(rest, planned)) arrive = planned;
+      if (!Number.isNaN(planned.getTime()) && dayOf(arrive) < dayOf(planned)) arrive = planned;
     }
     let leave = addMin(arrive, place?.stayMinutes ?? 60);
-    const restStart = nextRestStart(rest, arrive);
+    const restStart = restAfter(arrive);
     if (restStart && restStart < leave) leave = restStart;
     shifted.set(s.seq, { plannedArrive: isoVnOrString(arrive), plannedLeave: isoVnOrString(leave) });
     prev = place;

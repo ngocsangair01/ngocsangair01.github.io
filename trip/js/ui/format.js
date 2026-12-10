@@ -110,3 +110,38 @@ export const dayChains = (plan, placesById) =>
     chain: stops.map((s) => placesById.get(s.placeId)?.diversityLabel ?? '?').join(' → '),
     count: stops.length,
   }));
+
+const normCat = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, '');
+const CATEGORY_EMOJI = {
+  [normCat('Bánh mì')]: '🥖',
+  [normCat('Bún')]: '🍜',
+  [normCat('Bánh đa')]: '🦀',
+  [normCat('Nem')]: '🥢',
+  [normCat('Bánh bèo')]: '🍡',
+  [normCat('Nước')]: '🧋',
+};
+const FUN_EMOJI = '🎆';
+const OTHER_EMOJI = '🍢';
+
+/**
+ * Place (+ the kind a stop was matched through) -> emoji. Fun (Vui chơi) wins; without a stop kind the
+ * place's primary kind decides that. Otherwise the category, with 🍢 for Khác and anything unknown.
+ */
+export function placeEmoji(place, kind = place?.kinds?.[0]) {
+  if (kind === 'fun') return FUN_EMOJI;
+  return CATEGORY_EMOJI[normCat(place?.category)] ?? OTHER_EMOJI;
+}
+
+const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+/** Date -> 'T6 11/12' (Vietnamese weekday, day/month). */
+export const fmtDayDate = (date) => `${WEEKDAYS[date.getDay()]} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}`;
+
+/** Plan -> [{day (1-based), emojis, count, travelMin}] for the plan-list cards. */
+export const planDaySummaries = (plan, placesById) =>
+  plan.days.map(({ index, stops }) => ({
+    day: index + 1,
+    emojis: stops.map((s) => placeEmoji(placesById.get(s.placeId), s.kind)).join(' '),
+    count: stops.length,
+    travelMin: stops.reduce((sum, s) => sum + (s.travelMin || 0), 0),
+  }));

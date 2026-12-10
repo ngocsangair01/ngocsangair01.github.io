@@ -64,7 +64,7 @@ const hotelFieldset = (hotel) =>
   el(
     'details',
     { class: 'hotel', open: true },
-    el('summary', {}, 'Khách sạn'),
+    el('summary', {}, el('span', { 'aria-hidden': 'true' }, '🏨'), 'Khách sạn'),
     el(
       'div',
       { class: 'times' },
@@ -112,5 +112,9 @@ export function renderSetup(root, { storage, onSubmit }) {
     onSubmit(next);
   });
 
-  root.append(el('h2', {}, 'Thiết lập chuyến đi'), form);
+  root.append(
+    el('h2', {}, 'Thiết lập chuyến đi'),
+    el('p', { class: 'lead' }, 'Chọn giờ đến, giờ về và giờ khách sạn — app gợi ý quán theo nhịp ăn trong ngày.'),
+    form,
+  );
 }

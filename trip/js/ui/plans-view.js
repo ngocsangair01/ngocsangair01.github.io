@@ -1,10 +1,17 @@
 // Screen [2] (spec 8): one card per generated plan with its day-by-day category chain.
 import { el } from './dom.js';
-import { dayChains, warningCounts } from './format.js';
+import { dayChains, planDaySummaries, warningCounts } from './format.js';
 
 function planCard(plan, rank, placesById) {
-  const days = dayChains(plan, placesById).map(({ day, chain, count }) =>
-    el('div', { class: 'day-line' }, el('p', { class: 'chain' }, chain), el('p', { class: 'muted' }, `Ngày ${day}: ${count} điểm`)),
+  const chains = dayChains(plan, placesById);
+  const days = planDaySummaries(plan, placesById).map(({ day, emojis, count, travelMin }, i) =>
+    el(
+      'div',
+      { class: `day-line day-c${(day - 1) % 4}` },
+      el('p', { class: 'day-meta' }, el('strong', {}, `Ngày ${day}`), ` · ${count} điểm · 🛵 ${travelMin} phút`),
+      el('p', { class: 'emojis', 'aria-hidden': 'true' }, emojis),
+      el('p', { class: 'chain' }, chains[i].chain),
+    ),
   );
   // 🟠 only for closing-time warnings; ⚪ for the rest (unknown hours, unverified, no location).
   const { orange, other } = warningCounts(plan);
@@ -14,7 +21,13 @@ function planCard(plan, rank, placesById) {
   const info = other > 0
     ? el('span', { class: 'badge', 'aria-label': `${other} lưu ý khác` }, `⚪ ${other}`)
     : null;
-  return el('a', { class: 'card plan-card', href: `#/plan/${encodeURIComponent(plan.id)}` }, el('div', { class: 'plan-head' }, el('h3', {}, `#${rank}`), warn || info ? el('span', { class: 'badges' }, warn, info) : null), days);
+  return el(
+    'a',
+    { class: 'card plan-card', href: `#/plan/${encodeURIComponent(plan.id)}` },
+    el('div', { class: 'plan-head' }, el('h3', {}, `#${rank}`), warn || info ? el('span', { class: 'badges' }, warn, info) : null),
+    days,
+    el('p', { class: 'see-more', 'aria-hidden': 'true' }, 'Xem chi tiết ›'),
+  );
 }
 
 export function renderError(root, message, onRetry) {
@@ -32,7 +45,7 @@ export function renderError(root, message, onRetry) {
 export async function renderPlans(root, { loadPlans, onRetry }) {
   const back = el('a', { class: 'back', href: '#/setup' }, '‹ Thiết lập');
   const loading = el('p', { class: 'muted' }, 'Đang tải…');
-  root.append(back, el('h2', {}, 'Lịch trình gợi ý'), loading);
+  root.append(back, el('h2', {}, 'Lịch trình gợi ý'), el('p', { class: 'lead' }, 'Chọn một lịch trình để xem chi tiết từng điểm.'), loading);
 
   let result;
   try {
@@ -45,7 +58,7 @@ export async function renderPlans(root, { loadPlans, onRetry }) {
   loading.remove();
   const { places, plans } = result;
   if (!plans.length) {
-    root.append(el('div', { class: 'card state' }, el('p', {}, 'Không có quán nào mở trong khoảng này')));
+    root.append(el('div', { class: 'card state empty' }, el('p', { class: 'big', 'aria-hidden': 'true' }, '🌙'), el('p', {}, 'Không có quán nào mở trong khoảng này')));
     return;
   }
   const byId = new Map(places.map((p) => [p.id, p]));

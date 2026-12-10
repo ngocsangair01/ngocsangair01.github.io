@@ -1,10 +1,12 @@
 // Screen [3] (spec 8, v2): one plan as a timeline — stops with their slot, travel/idle rows, the plan's
 // markers (arrival, hotel, sleep, leaving) as plain rows — and the apply button.
 import { el } from './dom.js';
-import { fmtTime, fmtHours, fmtMoney, warningBadge, mapHref, idleMinutes } from './format.js';
+import { fmtTime, fmtHours, fmtMoney, fmtDayDate, warningBadge, mapHref, placeEmoji } from './format.js';
+import { buildTimeline, MARKER_ICONS } from './timeline.js';
 import { renderError } from './plans-view.js';
 
-const MIN_IDLE_SHOWN = 10;
+const dayClass = (index) => `day-c${index % 4}`;
+const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 function stopCard(stop, place) {
   const badges = stop.warnings.map((code) => {
@@ -15,49 +17,72 @@ function stopCard(stop, place) {
     'article',
     { class: 'card stop' },
     el('div', { class: 'stop-head' },
-      el('span', { class: 'time' }, `${fmtTime(stop.arriveAt)}–${fmtTime(stop.leaveAt)}`),
+      el('span', { class: 'tile', 'aria-hidden': 'true' }, placeEmoji(place, stop.kind)),
       stop.slotLabel ? el('span', { class: 'chip slot' }, stop.slotLabel) : null,
-      el('span', { class: 'chip' }, place.category)),
+      place.category ? el('span', { class: 'cat' }, place.category) : null),
     el('h3', {}, place.name || place.category),
-    el('p', { class: 'muted' }, place.address),
-    el('p', {}, `🕒 ${fmtHours(place.hours, stop.arriveAt)}`),
+    place.address ? el('p', { class: 'info' }, `📍 ${place.address}`) : null,
+    el('p', { class: 'info hours' }, `🕒 ${fmtHours(place.hours, stop.arriveAt)}`),
     badges.length ? el('div', { class: 'badges' }, badges) : null,
-    place.note ? el('p', { class: 'note' }, `📝 ${place.note}`) : null,
+    // Long notes show two lines; tapping the summary opens the rest.
+    place.note ? el('details', { class: 'note' }, el('summary', {}, `📝 ${place.note}`)) : null,
     el('p', { class: 'last-cost muted', 'data-place-id': place.id, hidden: true }),
-    el('a', { class: 'map-link', href: mapHref(place), target: '_blank', rel: 'noopener' }, 'Mở Google Maps'),
+    el('a', { class: 'map-link', href: mapHref(place), target: '_blank', rel: 'noopener' }, el('span', { 'aria-hidden': 'true' }, '🗺️'), 'Mở bản đồ'),
   );
 }
 
-const markerRow = (marker) => el('p', { class: `between marker ${marker.kind}` }, `${fmtTime(marker.at)} · ${marker.label}`);
+const unknownPlace = (id) => ({ id, name: id, category: '', address: '', hours: null, note: '', mapUrl: null });
 
-function timelineRows(plan, byId) {
-  const rows = [];
-  const markers = [...(plan.markers ?? [])];
-  const flush = (until) => {
-    while (markers.length && markers[0].at <= until) rows.push(markerRow(markers.shift()));
-  };
-  let prev = null;
-  let prevDay = null;
-  for (const day of plan.days) {
-    if (prev) flush(prev.leaveAt); // e.g. "Về ngủ" closes the previous day
-    rows.push(el('h3', { class: 'day-title' }, `Ngày ${day.index + 1}`));
-    for (const stop of day.stops) {
-      const markersBefore = markers.length;
-      flush(stop.arriveAt);
-      if (prev) {
-        if (stop.travelMin > 0) rows.push(el('p', { class: 'between' }, `🚶 ${stop.travelMin} phút`));
-        const idle = idleMinutes(prev, stop);
-        // Across trip days, or around a hotel rest, the gap is not free time.
-        if (prevDay === day.index && markers.length === markersBefore && idle >= MIN_IDLE_SHOWN) rows.push(el('p', { class: 'between idle' }, `Rảnh ${idle} phút`));
-      }
-      const place = byId.get(stop.placeId) ?? { id: stop.placeId, name: stop.placeId, category: '', address: '', hours: null, note: '', mapUrl: null };
-      rows.push(stopCard(stop, place));
-      prev = stop;
-      prevDay = day.index;
-    }
+function timelineRow(row, byId) {
+  if (row.type === 'stop') {
+    const { stop } = row;
+    return el('li', { class: 'tl-row tl-stop' },
+      el('div', { class: 'tl-time time' }, fmtTime(stop.arriveAt), el('small', {}, fmtTime(stop.leaveAt))),
+      el('div', { class: 'tl-dot', 'aria-hidden': 'true' }),
+      el('div', { class: 'tl-body' }, stopCard(stop, byId.get(stop.placeId) ?? unknownPlace(stop.placeId))));
   }
-  flush(new Date(8.64e15));
-  return rows;
+  if (row.type === 'marker') {
+    const { marker } = row;
+    return el('li', { class: 'tl-row tl-marker' },
+      el('div', { class: 'tl-time' }, fmtTime(marker.at)),
+      el('div', { class: 'tl-dot', 'aria-hidden': 'true' }, el('span', { class: 'marker-icon' }, MARKER_ICONS[marker.kind] ?? '📍')),
+      el('div', { class: 'tl-body' }, el('p', { class: `between marker ${marker.kind}` }, marker.label)));
+  }
+  const text = row.type === 'travel' ? `🛵 ${row.min} phút` : el('span', {}, `☕ Rảnh ${row.min} phút`);
+  return el('li', { class: `tl-row tl-${row.type}` },
+    el('div', { class: 'tl-time' }),
+    el('div', { class: 'tl-dot', 'aria-hidden': 'true' }),
+    el('div', { class: 'tl-body' }, el('p', { class: `between ${row.type}` }, text)));
+}
+
+function daySection(section, byId) {
+  const date = section.date ? el('span', { class: 'day-date' }, fmtDayDate(section.date)) : null;
+  return el('section', { class: `day-section ${dayClass(section.index)}`, 'data-day': section.index, 'aria-label': `Ngày ${section.index + 1}` },
+    el('h3', { class: 'day-title' }, `Ngày ${section.index + 1}`, date),
+    el('ol', { class: 'timeline' }, section.rows.map((row) => timelineRow(row, byId))));
+}
+
+// Sticky chips that scroll to each day; the chip of the day in view is marked aria-current.
+function dayChips(sections, nodes) {
+  const chips = sections.map((section, i) => {
+    const label = section.date ? `Ngày ${section.index + 1} · ${fmtDayDate(section.date)}` : `Ngày ${section.index + 1}`;
+    return el('button', {
+      type: 'button',
+      class: dayClass(section.index),
+      onclick: () => nodes[i].scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }),
+    }, label);
+  });
+  const mark = (i) => chips.forEach((chip, j) => chip.setAttribute('aria-current', String(i === j)));
+  mark(0);
+  if (globalThis.IntersectionObserver) {
+    const visible = new Set(); // entries only report changes, so remember which days are in the band
+    const observer = new IntersectionObserver((entries) => {
+      for (const e of entries) visible[e.isIntersecting ? 'add' : 'delete'](nodes.indexOf(e.target));
+      if (visible.size) mark(Math.min(...visible));
+    }, { rootMargin: '-72px 0px -60% 0px' });
+    nodes.forEach((node) => observer.observe(node));
+  }
+  return el('nav', { class: 'day-chips', 'aria-label': 'Chọn ngày' }, chips);
 }
 
 // "lần trước: Xk" from trips.getActive().lastCostByPlace; best effort, the screen works without it.
@@ -88,7 +113,7 @@ export async function renderPlanDetail(root, { planId, loadPlans, trips, onApply
   }
   const plan = result.plans.find((p) => p.id === planId);
   if (!plan) {
-    root.append(el('div', { class: 'card state' }, el('p', {}, 'Không tìm thấy lịch trình này')));
+    root.append(el('div', { class: 'card state empty' }, el('p', { class: 'big', 'aria-hidden': 'true' }, '🧭'), el('p', {}, 'Không tìm thấy lịch trình này')));
     return;
   }
   const byId = new Map(result.places.map((p) => [p.id, p]));
@@ -101,9 +126,12 @@ export async function renderPlanDetail(root, { planId, loadPlans, trips, onApply
       apply.disabled = false;
     }
   });
+  const sections = buildTimeline(plan);
+  const nodes = sections.map((section) => daySection(section, byId));
   root.append(
     el('h2', {}, `Lịch trình #${plan.id.replace('plan-', '')}`),
-    ...timelineRows(plan, byId),
+    ...(sections.length > 1 ? [dayChips(sections, nodes)] : []), // native append would print a null
+    ...nodes,
     el('div', { class: 'sticky-actions' }, apply),
   );
   fillLastCosts(root, trips);

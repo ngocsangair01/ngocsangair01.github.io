@@ -6,6 +6,7 @@ import { ApiError } from './data/apps-script-client.js';
 import { getToken, setToken, ensureToken } from './data/token.js';
 import { el } from './ui/dom.js';
 import { showToast } from './ui/toast.js';
+import { mountThemeToggle } from './ui/theme.js';
 import { askToken } from './ui/token-dialog.js';
 import { renderSetup, loadSetup, toPlanInput } from './ui/setup-view.js';
 import { renderPlans, renderError } from './ui/plans-view.js';
@@ -22,6 +23,7 @@ const storage = (() => {
   }
 })();
 const demo = new URLSearchParams(location.search).get('demo') === '1';
+mountThemeToggle(document.getElementById('theme-toggle'), { storage });
 
 const ctx = await createAppContext({
   demo,
@@ -89,7 +91,7 @@ async function applyPlan(plan) {
 }
 
 // Bottom bar (spec 8): every screen links to the active trip. body.has-trip-bar reserves room for it.
-const tripBar = el('nav', { class: 'trip-bar', 'aria-label': 'Chuyến đi' }, el('a', { href: '#/trip' }, 'Chuyến đang đi'));
+const tripBar = el('nav', { class: 'trip-bar', 'aria-label': 'Chuyến đi' }, el('a', { href: '#/trip' }, el('span', { 'aria-hidden': 'true' }, '🧳'), 'Chuyến đang đi'));
 function setTripActive(active) {
   if (active && !tripBar.isConnected) document.body.append(tripBar);
   if (!active) tripBar.remove();

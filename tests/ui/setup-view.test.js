@@ -113,3 +113,11 @@ test('validateSetup rejects an active lunch break whose end is not after its sta
   s.breakEdits['lunch:2026-12-09'].on = false;
   assert.equal(validateSetup(s), null);
 });
+
+test('mustVisit: loadSetup keeps a string array, toPlanInput stores it in rest.mustVisit', () => {
+  const s = loadSetup(saved({ startAt: '2026-12-09T10:00', endAt: '2026-12-10T22:00', mustVisit: ['a', 3, 'b', 'a'] }));
+  assert.deepEqual(s.mustVisit, ['a', 'b']);
+  assert.deepEqual(loadSetup(memory()).mustVisit, []);
+  assert.deepEqual(toPlanInput({ ...s }).rest.mustVisit, ['a', 'b']);
+  assert.equal('mustVisit' in toPlanInput({ ...s, mustVisit: [] }).rest, false);
+});

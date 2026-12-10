@@ -13,6 +13,7 @@ function stopCard(stop, place) {
     const { icon, text } = warningBadge(code);
     return el('span', { class: `badge ${code}` }, `${icon} ${text}`);
   });
+  if (stop.mustVisit) badges.unshift(el('span', { class: 'badge must' }, '⭐ Muốn đến'));
   return el(
     'article',
     { class: 'card stop' },
@@ -29,6 +30,16 @@ function stopCard(stop, place) {
     el('p', { class: 'last-cost muted', 'data-place-id': place.id, hidden: true }),
     el('a', { class: 'map-link', href: mapHref(place), target: '_blank', rel: 'noopener' }, el('span', { 'aria-hidden': 'true' }, '🗺️'), 'Mở bản đồ'),
   );
+}
+
+// Quán muốn đến that could not be placed in this plan, with the reason.
+function unplacedBox(unplaced, byId) {
+  return el('div', { class: 'card unplaced', role: 'note' },
+    el('p', { class: 'unplaced-title' }, el('span', { 'aria-hidden': 'true' }, '⚠️'), `Chưa xếp được ${unplaced.length} quán muốn đến`),
+    el('ul', {}, unplaced.map(({ placeId, reason }) => {
+      const place = byId.get(placeId);
+      return el('li', {}, el('strong', {}, place?.name || place?.category || placeId), ` — ${reason}`);
+    })));
 }
 
 const unknownPlace = (id) => ({ id, name: id, category: '', address: '', hours: null, note: '', mapUrl: null });
@@ -130,6 +141,7 @@ export async function renderPlanDetail(root, { planId, loadPlans, trips, onApply
   const nodes = sections.map((section) => daySection(section, byId));
   root.append(
     el('h2', {}, `Lịch trình #${plan.id.replace('plan-', '')}`),
+    ...(plan.unplaced?.length ? [unplacedBox(plan.unplaced, byId)] : []),
     ...(sections.length > 1 ? [dayChips(sections, nodes)] : []), // native append would print a null
     ...nodes,
     el('div', { class: 'sticky-actions' }, apply),

@@ -131,6 +131,35 @@ details.rest-schedule:not([open]) summary::after { content: "▸"; }
 .break-name { font-weight: 700; }
 .break-date { color: var(--muted); font-weight: 400; font-size: .875rem; }
 .break-row.off .times { opacity: .55; }
+
+/* Setup: ⭐ Quán muốn đến (reuses the Lịch nghỉ details look) */
+.must-count { margin-left: auto; color: var(--muted); font-size: .875rem; font-weight: 600; }
+details.must-visit summary::after { margin-left: var(--s2); }
+.must-body { padding: 0 var(--s3) var(--s3); min-width: 0; }
+.must-chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s3) 0; }
+.must-chip { width: auto; padding: 6px var(--s3); border-radius: 999px; font-size: .875rem; }
+.must-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.must-clear { width: auto; margin: 0 0 var(--s2); padding: 6px var(--s3); font-size: .875rem; color: var(--accent); }
+.must-clear[hidden] { display: none; }
+.must-list { border-top: 1px solid var(--line); }
+.setup .must-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 56px;
+  margin: 0;
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  cursor: pointer;
+}
+.setup .must-row input { flex: none; margin: 0; }
+.must-row .tile { flex: none; width: 36px; height: 36px; font-size: 1.25rem; }
+.must-row.chosen .must-name { color: var(--accent); }
+.must-text { display: flex; flex-direction: column; min-width: 0; }
+.must-name { font-weight: 700; overflow-wrap: anywhere; }
+.must-meta { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.must-error { margin: var(--s3) 0; }
 .times { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: var(--s3); }
 .times[hidden] { display: none; }
 .times label { font-weight: 600; font-size: .875rem; margin: 0; min-width: 0; }
@@ -182,6 +211,13 @@ details.rest-schedule:not([open]) summary::after { content: "▸"; }
 .chip.slot { background: var(--teal-soft); color: var(--teal); }
 .badge.warn, .badge.near_close, .badge.early, .badge.closed { background: var(--warn-soft); color: var(--warn); box-shadow: none; }
 .badge.closes_during { background: var(--danger-soft); color: var(--danger); box-shadow: none; }
+.badge.must { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.badge.must.short { background: var(--warn-soft); color: var(--warn); }
+/* Plan detail: must-visit places that could not be placed */
+.card.unplaced { margin: 0 0 var(--s4); background: var(--warn-soft); color: var(--fg); box-shadow: none; border: 1px solid var(--line); }
+.unplaced-title { display: flex; gap: var(--s2); margin: 0 0 var(--s2); font-weight: 700; color: var(--warn); }
+.card.unplaced ul { margin: 0; padding-left: var(--s5); }
+.card.unplaced li { overflow-wrap: anywhere; }
 
 /* Plan detail: sticky day chips */
 .day-chips {

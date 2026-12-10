@@ -36,6 +36,9 @@ const SCENARIOS = {
 };
 
 const run = (scenario, places = HP) => generatePlans({ places, ...scenario, rng: mulberry32(42) });
+const NOT_OPEN = 'Không mở cửa trong thời gian chuyến đi';
+const NO_SLOT = 'Không còn khung giờ phù hợp';
+const runMust = (scenario, mustVisitIds, places = HP) => generatePlans({ places, ...scenario, mustVisitIds, rng: mulberry32(42) });
 const allStops = (plan) => plan.days.flatMap((d) => d.stops);
 const minuteOf = (t) => t.getHours() * 60 + t.getMinutes();
 const hhmm = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
@@ -77,7 +80,8 @@ function assertInvariants(name, { startAt, endAt, rest }, plans, { fresh = true,
       // (c) the slot window contains the arrival; slot, label and kind are consistent.
       assert.ok(inWindow(stop, startAt), `${where}: arrival outside the ${stop.slot} window`);
       assert.equal(stop.slotLabel, slotOf(stop.slot).label, `${where}: slotLabel`);
-      assert.ok(slotOf(stop.slot).kinds.includes(stop.kind), `${where}: kind ${stop.kind}`);
+      // A must-visit fallback stop keeps its own kind in another slot.
+      if (!stop.mustVisit) assert.ok(slotOf(stop.slot).kinds.includes(stop.kind), `${where}: kind ${stop.kind}`);
       assert.ok(p.kinds.includes(stop.kind), `${where}: place is not ${stop.kind}`);
       // (b) two "bữa no" stops are >= 120 min apart (leave -> arrive).
       if (isFilling(stop)) {
@@ -98,7 +102,8 @@ function assertInvariants(name, { startAt, endAt, rest }, plans, { fresh = true,
       prev = stop;
     }
     for (const day of plan.days) {
-      const keys = day.stops.map((s) => byId(s.placeId).diversityKey);
+      // Must-visit places may share a category on one day (spec "Quán muốn đến"); auto-filled ones may not.
+      const keys = day.stops.filter((s) => !s.mustVisit).map((s) => byId(s.placeId).diversityKey);
       assert.equal(new Set(keys).size, keys.length, `${label}: repeated key on day ${day.index}: ${keys}`);
       assert.ok(day.stops.length > 0, `${label}: empty day ${day.index}`);
     }
@@ -266,11 +271,20 @@ test('arrival 15:00: the lunch break is clipped to 15:00–17:00; arrival 18:00:
 });
 
 test('a toggled-off lunch break lets a slot be filled between 14:00 and 17:00', () => {
-  const scenario = { startAt: at(11, 9, 30), endAt: at(12, 15), rest: V3(at(11, 9, 30), at(12, 15), { 'lunch:2026-12-11': { on: false, start: '14:00', end: '17:00' } }) };
+  const lunchOff = V3(at(11, 9, 30), at(12, 15), { 'lunch:2026-12-11': { on: false, start: '14:00', end: '17:00' } });
+  const scenario = { startAt: at(11, 9, 30), endAt: at(12, 15), rest: lunchOff };
   const plans = run(scenario);
   assertInvariants('lunchOff', scenario, plans);
-  assert.ok(plans.some((p) => p.days[0].stops.some((s) => minuteOf(s.arriveAt) >= 14 * 60 && minuteOf(s.arriveAt) < 17 * 60)), 'no stop in 14:00–17:00');
   assert.deepEqual(markerAt(plans[0], 'nap'), []);
+  // A place open only 14:00–17:00 fits the afternoon when the break is off, and is "not open" when it is on.
+  const midday = place({ id: 'md-1', category: 'Khác', name: 'chè giữa trưa', hours: '14:00–17:00', lat: 20.86, lng: 106.68, kinds: ['snack'] });
+  const off = runMust(scenario, ['md-1'], [...HP, midday]);
+  for (const plan of off) {
+    const stop = allStops(plan).find((s) => s.placeId === 'md-1');
+    assert.ok(stop && minuteOf(stop.arriveAt) >= 14 * 60 && minuteOf(stop.arriveAt) < 17 * 60, `${plan.id}: ${stop?.arriveAt}`);
+  }
+  const [on] = runMust({ ...scenario, rest: V3(at(11, 9, 30), at(12, 15)) }, ['md-1'], [...HP, midday]);
+  assert.deepEqual(on.unplaced, [{ placeId: 'md-1', reason: NOT_OPEN }]);
 });
 
 test('night break 00:30 → 09:00: ăn đêm until 00:30, the next day starts at 09:00', () => {
@@ -481,4 +495,139 @@ test('a three-day plan with the realistic data set is generated quickly', () => 
   const t0 = Date.now();
   run({ startAt: at(11, 7), endAt: at(14, 22), rest: HOTEL }, ALL);
   assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+});
+
+// ---- Quán muốn đến (spec update 2026-12-10 (2)) ----
+const ids = (plan) => allStops(plan).map((s) => s.placeId);
+
+test('must-visit: 3 feasible places appear in every plan, flagged, counted; rules still hold', () => {
+  const must = ['hp-15', 'hp-12', 'hp-03'];
+  for (const scenario of [SCENARIOS.arriveAndLeave, { ...SCENARIOS.arriveAndLeave, rest: { v: 3, checkOut: '12:00', breaks: defaultBreaks(at(11, 9, 30), at(12, 15)) } }]) {
+    const plans = runMust(scenario, must);
+    assert.ok(plans.length > 1);
+    assertInvariants('must', scenario, plans);
+    for (const plan of plans) {
+      for (const id of must) assert.ok(ids(plan).includes(id), `${plan.id} misses ${id}`);
+      assert.deepEqual(plan.mustVisit, { placed: 3, total: 3 });
+      assert.deepEqual(plan.unplaced, []);
+      for (const s of allStops(plan)) assert.equal(Boolean(s.mustVisit), must.includes(s.placeId), s.placeId);
+    }
+  }
+});
+
+test('must-visit: plans without must-visit places report 0/0 and no unplaced', () => {
+  const [plan] = run(SCENARIOS.arriveAndLeave);
+  assert.deepEqual(plan.mustVisit, { placed: 0, total: 0 });
+  assert.deepEqual(plan.unplaced, []);
+  assert.ok(allStops(plan).every((s) => !s.mustVisit));
+});
+
+test('must-visit: a place closed for the whole trip is unplaced with a reason; the others are planned', () => {
+  const owl = place({ id: 'owl-1', category: 'Bún', name: 'bún 3h sáng', hours: '03:00–04:00', lat: 20.86, lng: 106.68, kinds: ['meal'] });
+  const plans = runMust(SCENARIOS.arriveAndLeave, ['owl-1', 'hp-15'], [...HP, owl]);
+  assert.ok(plans.length > 0);
+  for (const plan of plans) {
+    assert.ok(ids(plan).includes('hp-15'));
+    assert.deepEqual(plan.unplaced, [{ placeId: 'owl-1', reason: NOT_OPEN }]);
+    assert.deepEqual(plan.mustVisit, { placed: 1, total: 2 });
+  }
+});
+
+test('must-visit: two places of the same category in a 1-day trip are both placed', () => {
+  const plans = runMust(SCENARIOS.dayTrip, ['hp-04', 'hp-03']);
+  assertInvariants('sameCat', SCENARIOS.dayTrip, plans);
+  for (const plan of plans) {
+    assert.ok(ids(plan).includes('hp-04') && ids(plan).includes('hp-03'), `${plan.id}: ${ids(plan)}`);
+    assert.equal(plan.days.length, 1);
+  }
+});
+
+test('must-visit: more places than fitting slots -> unplaced "Không còn khung giờ phù hợp"', () => {
+  const scenario = { startAt: at(12, 11), endAt: at(12, 15), rest: {} };
+  const plans = runMust(scenario, ['hp-04', 'hp-06', 'hp-05']);
+  assert.ok(plans.length > 0);
+  for (const plan of plans) {
+    assert.equal(plan.mustVisit.placed, 1);
+    assert.equal(plan.unplaced.length, 2);
+    for (const u of plan.unplaced) assert.equal(u.reason, NO_SLOT);
+  }
+});
+
+test('must-visit: stale ids are ignored; a closed_permanently place is unplaced', () => {
+  const gone = place({ id: 'gone-1', category: 'Nem', name: 'nem cũ', hours: 'Mở cả ngày', status: 'closed_permanently' });
+  const [plan] = runMust(SCENARIOS.arriveAndLeave, ['nope', 'hp-15', 'gone-1', 'hp-15'], [...HP, gone]);
+  assert.deepEqual(plan.mustVisit, { placed: 1, total: 2 });
+  assert.deepEqual(plan.unplaced, [{ placeId: 'gone-1', reason: NOT_OPEN }]);
+});
+
+test('must-visit: a late-night must place leaves before the night break and the leaving-day rules hold', () => {
+  const scenario = { startAt: at(11, 9, 30), endAt: at(12, 15), rest: { v: 3, checkOut: '12:00', breaks: defaultBreaks(at(11, 9, 30), at(12, 15)) } };
+  const plans = runMust(scenario, ['hp-17', 'hp-13', 'hp-02']);
+  assertInvariants('mustRules', scenario, plans);
+  for (const plan of plans) {
+    for (const id of ['hp-17', 'hp-13', 'hp-02']) assert.ok(ids(plan).includes(id), `${plan.id} misses ${id}`);
+    const leaving = plan.days.find((d) => d.index === 1)?.stops ?? [];
+    const lunchAt = leaving.findIndex((s) => s.slot === 'lunch');
+    if (lunchAt >= 0) assert.equal(lunchAt, leaving.length - 1, `${plan.id}: stops after lunch on the leaving day`);
+    for (const s of leaving) assert.ok(s.leaveAt <= at(12, 14, 30));
+  }
+});
+
+test('must-visit: from (re-plan) excludes visited must places from the total', () => {
+  const [plan] = generatePlans({ places: HP, startAt: at(11, 11), endAt: at(11, 23), rest: HOTEL, rng: mulberry32(1), mustVisitIds: ['hp-07', 'hp-13'], from: { placeId: 'hp-07', at: at(11, 12), visitedIds: [], usedKeysToday: ['Nước'] } });
+  assert.deepEqual(plan.mustVisit, { placed: 1, total: 1 });
+  assert.ok(ids(plan).includes('hp-13'));
+});
+
+test('must-visit fallback: a place open only outside the slots of its kinds takes another slot (after matching kinds)', () => {
+  const morningSnack = place({ id: 'ms-1', category: 'Bánh bèo', name: 'bánh bèo sáng', hours: '06:00–10:00', lat: 20.86, lng: 106.68, kinds: ['snack'] });
+  const scenario = SCENARIOS.arriveAndLeave;
+  const plans = runMust(scenario, ['ms-1'], [...HP, morningSnack]);
+  for (const plan of plans) {
+    assertInvariants('fallback', scenario, [{ ...plan, days: plan.days.map((d) => ({ ...d, stops: d.stops.filter((s) => s.placeId !== 'ms-1') })), warningCount: plan.warningCount - (allStops(plan).find((s) => s.placeId === 'ms-1')?.warnings.length ?? 0) }]);
+    const stop = allStops(plan).find((s) => s.placeId === 'ms-1');
+    assert.ok(stop, `${plan.id}: not placed`);
+    assert.equal(stop.mustVisit, true);
+    assert.equal(stop.kind, 'snack');
+    assert.ok(['breakfast', 'morning_drink'].includes(stop.slot), stop.slot);
+    assert.ok(stop.arriveAt.getDate() === 12 && minuteOf(stop.arriveAt) >= 8 * 60 && minuteOf(stop.arriveAt) < 10 * 60, String(stop.arriveAt));
+    assert.deepEqual(plan.unplaced, []);
+  }
+});
+
+test('must-visit reasons respect the departure buffer: open only after Giờ về - 30 min -> not open', () => {
+  const lateSnack = place({ id: 'ls-1', category: 'Khác', name: 'chè chiều', hours: '14:40–15:30', lat: 20.86, lng: 106.68, kinds: ['snack'] });
+  const [plan] = runMust({ startAt: at(11, 18), endAt: at(12, 15), rest: HOTEL }, ['ls-1'], [...HP, lateSnack]);
+  assert.deepEqual(plan.unplaced, [{ placeId: 'ls-1', reason: NOT_OPEN }]);
+});
+
+test('must-visit reasons respect the leaving day: open only after lunch on the leaving day -> not open', () => {
+  const afternoon = place({ id: 'af-1', category: 'Khác', name: 'chè 14h', hours: '14:00–16:00', lat: 20.86, lng: 106.68, kinds: ['snack'] });
+  const [plan] = runMust({ startAt: at(11, 18), endAt: at(12, 18), rest: HOTEL }, ['af-1'], [...HP, afternoon]);
+  assert.deepEqual(plan.unplaced, [{ placeId: 'af-1', reason: NOT_OPEN }]);
+});
+
+// Reviewer cases on the demo data whose must-visit count varied with the seed.
+const SEEDED = [
+  // 4: the fifth would need the leaving day's afternoon, which is never used (nothing after lunch).
+  [{ startAt: at(11, 9, 30), endAt: at(12, 15) }, ['hp-14', 'hp-10', 'hp-15', 'hp-17', 'hp-07'], 4],
+  [{ startAt: at(11, 9, 30), endAt: at(12, 15) }, ['p-003', 'hp-14', 'hp-16', 'hp-06', 'p-001', 'hp-18', 'hp-01', 'hp-17', 'hp-20', 'hp-07'], 8],
+  [{ startAt: at(11, 9, 30), endAt: at(12, 15) }, ['hp-12', 'hp-17', 'hp-14', 'p-002', 'hp-05', 'hp-03', 'p-003', 'hp-19'], 8],
+  [{ startAt: at(11, 9, 30), endAt: at(11, 22) }, ['hp-13', 'hp-15', 'hp-01', 'hp-10', 'p-002', 'hp-09', 'hp-14', 'hp-06', 'hp-19', 'p-005'], 6],
+];
+test('must-visit count does not depend on the seed (pinned reviewer cases)', () => {
+  for (const [{ startAt, endAt }, must, best] of SEEDED) {
+    const rest = { v: 3, checkOut: '12:00', breaks: defaultBreaks(startAt, endAt) };
+    const counts = [];
+    for (let seed = 1; seed <= 12; seed++) counts.push(generatePlans({ places: HP, startAt, endAt, rest, mustVisitIds: must, rng: mulberry32(seed) })[0].mustVisit.placed);
+    assert.ok(counts.every((c) => c === counts[0]) && counts[0] >= best, `${must.length} chosen: ${counts}`);
+  }
+});
+
+test('first stop: a must place with warnings is not first when a warning-free candidate exists', () => {
+  const unverified = place({ id: 'uv-1', category: 'Nước', name: 'trà chưa xác minh', hours: 'Mở cả ngày', lat: 20.8601, lng: 106.6864, kinds: ['drink'], status: 'unverified' });
+  for (const plan of runMust({ startAt: at(11, 9, 30), endAt: at(12, 15), rest: HOTEL }, ['uv-1'], [...HP, unverified])) {
+    assert.deepEqual(allStops(plan)[0].warnings, [], plan.id);
+    assert.ok(allStops(plan).some((s) => s.placeId === 'uv-1'));
+  }
 });

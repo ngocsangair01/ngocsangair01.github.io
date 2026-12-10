@@ -27,17 +27,18 @@ function distance(a, b) {
 }
 
 const beamKey = (s) => s.score + s.skip;
-// Plans compare by main slots filled (breakfast / lunch / dinner / late), then by total score.
-const byQuality = (a, b) => b.mainFilled - a.mainFilled || a.score - b.score;
+// Plans compare by must-visit places placed, then main slots filled (breakfast / lunch / dinner / late), then score.
+const byQuality = (a, b) => (b.mustPlaced ?? 0) - (a.mustPlaced ?? 0) || b.mainFilled - a.mainFilled || a.score - b.score;
 
 // Keep the best expansions, at most PREFIX_CAP per sequence so far and DAY0_CAP per day-0 sequence
 // (so plans with different first days survive later-day pruning); leftovers fill free places.
-export function prune(expansions) {
+// States placing more must-visit places come first, so they are never pruned for ones placing fewer.
+export function prune(expansions, cap = CANDIDATES) {
   const perPrefix = new Map();
   const perDay0 = new Map();
   const kept = [];
   const overflow = [];
-  for (const state of expansions.sort((a, b) => beamKey(a) - beamKey(b))) {
+  for (const state of expansions.sort((a, b) => (b.mustPlaced ?? 0) - (a.mustPlaced ?? 0) || beamKey(a) - beamKey(b))) {
     const prefix = signatureOf(state);
     const n = perPrefix.get(prefix) ?? 0;
     if (n >= PREFIX_CAP) continue;
@@ -50,9 +51,9 @@ export function prune(expansions) {
     perPrefix.set(prefix, n + 1);
     perDay0.set(day0, m + 1);
     kept.push(state);
-    if (kept.length === CANDIDATES) return kept;
+    if (kept.length === cap) return kept;
   }
-  return [...kept, ...overflow.slice(0, CANDIDATES - kept.length)];
+  return [...kept, ...overflow.slice(0, cap - kept.length)];
 }
 
 // Greedy max-min distance pick from `remaining` until `picked` holds MAX_PLANS.
@@ -68,15 +69,17 @@ function pickFarthest(picked, remaining) {
   }
 }
 
-// Best plan first, then the most different ones among plans filling as many main slots; one fewer is
-// only used when that tier runs out.
+// Best plan first, then the most different ones among plans placing as many must-visit places and filling as
+// many main slots; one main slot fewer is only used when that tier runs out.
 export function selectDiverse(finished) {
   const best = new Map();
   for (const state of finished.filter((s) => s.stops.length > 0).sort(byQuality)) {
     const signature = signatureOf(state);
     if (!best.has(signature)) best.set(signature, Object.assign(state, { signature, byDay: tokensByDay(state) }));
   }
-  const pool = [...best.values()];
+  // Every returned plan holds as many must-visit places as the best one.
+  const most = Math.max(0, ...[...best.values()].map((s) => s.mustPlaced ?? 0));
+  const pool = [...best.values()].filter((s) => (s.mustPlaced ?? 0) === most);
   if (!pool.length) return [];
   const top = pool[0].mainFilled;
   const picked = [pool[0]];

@@ -1,5 +1,6 @@
 // Screen [3] (spec 8, v2): one plan as a timeline — stops with their slot, travel/idle rows, the plan's
-// markers (arrival, rest breaks, checkout, leaving) as plain rows — and the apply button.
+// markers (arrival, rest breaks, checkout, leaving) as plain rows — with "Lưu lịch trình" (saved itineraries,
+// spec 2026-12-11) and "Bắt đầu đi ngay". The timeline part is reused by the saved-itinerary screen.
 import { el } from './dom.js';
 import { fmtTime, fmtHours, fmtMoney, fmtDayDate, warningBadge, mapHref, placeEmoji } from './format.js';
 import { buildTimeline, MARKER_ICONS } from './timeline.js';
@@ -112,8 +113,29 @@ async function fillLastCosts(root, trips) {
   }
 }
 
-/** onApply(plan) performs the apply flow (button disabled meanwhile). */
-export async function renderPlanDetail(root, { planId, loadPlans, trips, onApply, onRetry }) {
+/** Day chips (when several days) and day sections of a plan-like {days, markers}, for appending. */
+export function timelineNodes(plan, byId) {
+  const sections = buildTimeline(plan);
+  const nodes = sections.map((section) => daySection(section, byId));
+  return [...(sections.length > 1 ? [dayChips(sections, nodes)] : []), ...nodes]; // native append would print a null
+}
+
+/** A button running an async action, disabled meanwhile. */
+export function actionButton(label, className, action) {
+  const button = el('button', { type: 'button', class: className }, label);
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      await action();
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+
+/** onSave(plan) saves it as an itinerary; onApply(plan) starts it at once (buttons disabled meanwhile). */
+export async function renderPlanDetail(root, { planId, loadPlans, trips, onApply, onSave, onRetry }) {
   root.append(el('a', { class: 'back', href: '#/plans' }, '‹ Danh sách'));
   let result;
   try {
@@ -128,23 +150,13 @@ export async function renderPlanDetail(root, { planId, loadPlans, trips, onApply
     return;
   }
   const byId = new Map(result.places.map((p) => [p.id, p]));
-  const apply = el('button', { type: 'button', class: 'primary' }, 'Áp dụng lịch trình');
-  apply.addEventListener('click', async () => {
-    apply.disabled = true;
-    try {
-      await onApply(plan);
-    } finally {
-      apply.disabled = false;
-    }
-  });
-  const sections = buildTimeline(plan);
-  const nodes = sections.map((section) => daySection(section, byId));
+  const save = actionButton('Lưu lịch trình', 'primary', () => onSave(plan));
+  const apply = actionButton('Bắt đầu đi ngay', 'secondary', () => onApply(plan));
   root.append(
     el('h2', {}, `Lịch trình #${plan.id.replace('plan-', '')}`),
     ...(plan.unplaced?.length ? [unplacedBox(plan.unplaced, byId)] : []),
-    ...(sections.length > 1 ? [dayChips(sections, nodes)] : []), // native append would print a null
-    ...nodes,
-    el('div', { class: 'sticky-actions' }, apply),
+    ...timelineNodes(plan, byId),
+    el('div', { class: 'sticky-actions two' }, save, apply),
   );
   fillLastCosts(root, trips);
 }

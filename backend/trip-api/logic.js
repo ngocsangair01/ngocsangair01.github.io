@@ -12,6 +12,23 @@ var PLACES_ADDED_HEADERS = [PLACES_HEADER_ID, PLACES_HEADER_STAY, PLACES_HEADER_
 
 var TRIPS_SHEET = 'Trips';
 var TRIPS_HEADERS = ['tripId', 'createdAt', 'startAt', 'endAt', 'restWindows', 'status', 'updatedAt'];
+// Saved itineraries (spec 2026-12-11): `name` is appended to the Trips header on the first write that needs it.
+var TRIPS_HEADER_NAME = 'name';
+var TRIP_NAME_MAX = 80;
+var TRIP_STOPS_MAX = 60;
+var REST_JSON_MAX = 40000;
+// A text cell starting with one of these could be read by Sheets as a formula: it is stored with a leading '.
+var FORMULA_START_RE = /^[=+\-@]/;
+
+/** Value as written to a cell: a formula-like string gets a leading apostrophe. */
+function cellValue_(v) {
+  return typeof v === 'string' && FORMULA_START_RE.test(v) ? "'" + v : v;
+}
+
+/** Value as read from a cell: the apostrophe added by cellValue_ is dropped. */
+function cellRead_(v) {
+  return typeof v === 'string' && v.charAt(0) === "'" && FORMULA_START_RE.test(v.slice(1)) ? v.slice(1) : v;
+}
 var TRIP_STOPS_SHEET = 'TripStops';
 var TRIP_STOPS_HEADERS = ['tripId', 'seq', 'placeId', 'plannedArrive', 'plannedLeave', 'actualStartedAt', 'actualDoneAt', 'cost', 'source'];
 
@@ -143,13 +160,93 @@ function validateStops_(stops, allowEmpty) {
   return null;
 }
 
-/** trips.create payload {startAt, endAt, rest, stops}. */
+/** Optional trip name: absent/null, or a string of at most TRIP_NAME_MAX characters once trimmed. */
+function validateTripName_(name) {
+  if (name === undefined || name === null) return null;
+  if (typeof name !== 'string') return 'name must be a string';
+  if (name.trim().length > TRIP_NAME_MAX) return 'name must be at most ' + TRIP_NAME_MAX + ' characters';
+  return null;
+}
+
+/** Trimmed name, or 'Chuyến dd/mm' from the trip's start (its local date as written in the ISO string). */
+function tripNameOrDefault_(name, startAt) {
+  var t = name === undefined || name === null ? '' : String(name).trim();
+  if (t) return t;
+  var m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(startAt || ''));
+  return m ? 'Chuyến ' + m[2] + '/' + m[1] : 'Chuyến';
+}
+
+/** trips.create payload {startAt, endAt, rest, stops, name?}. */
 function validateCreatePayload_(p) {
   if (!isPlainObject_(p)) return 'payload must be an object';
+  var nameErr = validateTripName_(p.name);
+  if (nameErr) return nameErr;
   if (!isoOk_(p.startAt)) return 'startAt must be an ISO date-time with offset';
   if (!isoOk_(p.endAt)) return 'endAt must be an ISO date-time with offset';
   if (Date.parse(p.endAt) <= Date.parse(p.startAt)) return 'endAt must be after startAt';
+  if (JSON.stringify(p.rest === undefined ? null : p.rest).length > REST_JSON_MAX) return 'rest is too large';
+  if (Array.isArray(p.stops) && p.stops.length > TRIP_STOPS_MAX) return 'at most ' + TRIP_STOPS_MAX + ' stops';
   return validateStops_(p.stops, false);
+}
+
+/** trips.save {tripId?, name, startAt, endAt, rest, stops}: as trips.create, tripId absent (new) or a string. */
+function validateSavePayload_(p) {
+  if (isPlainObject_(p) && p.tripId !== undefined && !nonEmptyString_(p.tripId)) return 'tripId must be a non-empty string';
+  return validateCreatePayload_(p);
+}
+
+/** trips.delete: deleted/unknown -> not_found, active -> active_trip (end it first), else null (allowed). */
+function deleteError_(tripRow) {
+  if (!tripRow || tripRow.status === 'deleted') return 'not_found';
+  if (tripRow.status === 'active') return 'active_trip';
+  return null;
+}
+
+/** trips.list items: every trip but deleted, newest (createdAt) first, with a display name and stop count. */
+function listTrips_(tripRows, stopRows) {
+  var counts = {};
+  for (var i = 0; i < stopRows.length; i++) {
+    var id = String(stopRows[i].tripId);
+    counts[id] = (counts[id] || 0) + 1;
+  }
+  var out = [];
+  for (var j = 0; j < tripRows.length; j++) {
+    var t = tripRows[j];
+    if (t.status === 'deleted' || isEmptyCell_(t.tripId)) continue;
+    out.push({
+      tripId: t.tripId,
+      name: tripNameOrDefault_(t.name, t.startAt),
+      startAt: t.startAt,
+      endAt: t.endAt,
+      status: t.status,
+      stopCount: counts[String(t.tripId)] || 0,
+      updatedAt: t.updatedAt,
+      _created: Date.parse(String(t.createdAt)) || 0,
+      _row: j,
+    });
+  }
+  out.sort(function (a, b) { return b._created - a._created || b._row - a._row; });
+  return out.map(function (t) { delete t._created; delete t._row; return t; });
+}
+
+/**
+ * 1-based sheet row ranges [start, count] covering the given 0-based data-row indices, bottom-up, so deleting
+ * them in order never shifts a range still to delete.
+ */
+function deleteRanges_(indices) {
+  var rows = indices.map(function (i) { return i + 2; }).sort(function (a, b) { return b - a; });
+  var out = [];
+  for (var k = 0; k < rows.length; k++) {
+    var last = out[out.length - 1];
+    if (last && rows[k] === last[0] - 1) { last[0] = rows[k]; last[1]++; }
+    else if (!last || rows[k] !== last[0]) out.push([rows[k], 1]);
+  }
+  return out;
+}
+
+/** Header names of `wanted` missing from `headers` (in order). */
+function missingHeaders_(headers, wanted) {
+  return wanted.filter(function (h) { return headers.indexOf(h) === -1; });
 }
 
 /** trips.startStop {tripId, seq, at} / trips.completeStop {tripId, seq, at, cost}. */
@@ -182,7 +279,7 @@ function rowsToObjects_(headers, rows) {
   var out = [];
   for (var r = 0; r < rows.length; r++) {
     var o = {};
-    for (var c = 0; c < headers.length; c++) o[headers[c]] = rows[r][c];
+    for (var c = 0; c < headers.length; c++) o[headers[c]] = cellRead_(rows[r][c]);
     out.push(o);
   }
   return out;
@@ -192,7 +289,7 @@ function objectToRow_(headers, obj) {
   var row = [];
   for (var c = 0; c < headers.length; c++) {
     var v = obj[headers[c]];
-    row.push(v === undefined || v === null ? '' : v);
+    row.push(v === undefined || v === null ? '' : cellValue_(v));
   }
   return row;
 }
@@ -251,6 +348,7 @@ function tripRowToApi_(row) {
     try { rest = JSON.parse(String(row.restWindows)); } catch (e) { rest = null; }
   }
   out.restWindows = rest;
+  out.name = tripNameOrDefault_(row.name, row.startAt);
   return out;
 }
 

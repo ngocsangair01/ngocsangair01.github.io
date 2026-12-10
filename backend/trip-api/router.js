@@ -11,6 +11,8 @@ var ROUTES = {
     'system.ping': { auth: false, handler: function (payload) { return { pong: true }; } },
     'places.list': { auth: false, handler: function (payload) { return placesList_(); } },
     'trips.getActive': { auth: false, handler: function (payload) { return tripsGetActive_(); } },
+    'trips.list': { auth: false, handler: function (payload) { return tripsList_(); } },
+    'trips.get': { auth: false, handler: function (payload) { return tripsGet_(payload); } },
   },
   POST: {
     'system.ping': { auth: true, handler: function (payload) { return { pong: true }; } },
@@ -19,6 +21,9 @@ var ROUTES = {
     'trips.completeStop': { auth: true, handler: function (payload) { return tripsCompleteStop_(payload); } },
     'trips.replaceRemainingStops': { auth: true, handler: function (payload) { return tripsReplaceRemainingStops_(payload); } },
     'trips.finish': { auth: true, handler: function (payload) { return tripsFinish_(payload); } },
+    'trips.save': { auth: true, handler: function (payload) { return tripsSave_(payload); } },
+    'trips.activate': { auth: true, handler: function (payload) { return tripsActivate_(payload); } },
+    'trips.delete': { auth: true, handler: function (payload) { return tripsDelete_(payload); } },
     'setup.migrate': { auth: true, handler: function (payload) { return setupMigrate_(); } },
   },
 };

@@ -127,3 +127,50 @@ export function mustVisitBlock({ loadPlaces, getIds, onChange, hoursAt = () => n
   );
   return [block];
 }
+
+/**
+ * Single-pick place list (itinerary editor "+ Thêm điểm"): the same search and category chips as the ⭐
+ * block; each row is a button calling onPick(place). places: already-loaded Place[].
+ */
+export function placePicker({ places, onPick, hoursAt = () => new Date() }) {
+  const pickable = pickablePlaces(places);
+  let query = '';
+  let category = null;
+  const list = el('div', { class: 'must-list', role: 'group', 'aria-label': 'Chọn quán' });
+  const chips = el('div', { class: 'must-chips', role: 'group', 'aria-label': 'Lọc danh mục' });
+  const drawList = () => {
+    const shown = filterPlaces(pickable, { query, category });
+    list.replaceChildren(...(shown.length
+      ? shown.map((place) => {
+        const row = el('button', { type: 'button', class: 'must-row pick-row', 'data-place-id': place.id },
+          el('span', { class: 'tile', 'aria-hidden': 'true' }, placeEmoji(place)),
+          el('span', { class: 'must-text' },
+            el('span', { class: 'must-name' }, place.name || place.category),
+            place.address ? el('span', { class: 'must-meta' }, place.address) : null,
+            el('span', { class: 'must-meta' }, `🕒 ${fmtHours(place.hours, hoursAt())}`)));
+        row.addEventListener('click', () => onPick(place));
+        return row;
+      })
+      : [el('p', { class: 'muted' }, 'Không có quán phù hợp')]));
+  };
+  const drawChips = () => {
+    const chip = (label, value) => {
+      const b = el('button', { type: 'button', class: 'must-chip', 'aria-pressed': String(category === value) }, label);
+      b.addEventListener('click', () => {
+        category = value;
+        drawChips();
+        drawList();
+      });
+      return b;
+    };
+    chips.replaceChildren(chip('Tất cả', null), ...categoriesOf(pickable).map((c) => chip(c, c)));
+  };
+  const search = el('input', { type: 'search', class: 'must-search', placeholder: 'Tìm món, địa chỉ, danh mục…', 'aria-label': 'Tìm quán để thêm', autocomplete: 'off' });
+  search.addEventListener('input', () => {
+    query = search.value;
+    drawList();
+  });
+  drawChips();
+  drawList();
+  return el('div', { class: 'place-picker' }, search, chips, list);
+}

@@ -7,7 +7,7 @@ import { el } from './dom.js';
 import { fmtDayDate } from './format.js';
 import { safeStorage, readJson, writeJson } from '../data/safe-storage.js';
 import { MIN_TRIP_MIN, DEFAULT_BREAKS, DEFAULT_CHECKOUT } from '../domain/config.js';
-import { defaultBreaks, applyEdits, breakKey, nightsBetween } from '../domain/rest-schedule.js';
+import { defaultBreaks, applyEdits, breakKey, nightsBetween, scheduleOf } from '../domain/rest-schedule.js';
 import { mustVisitBlock } from './must-visit.js';
 
 export const SETUP_KEY = 'trip.setup.v1';
@@ -90,6 +90,26 @@ export function breakRows(setup) {
   return applyEdits(defaultBreaks(startAt, endAt), setup.breakEdits);
 }
 
+/**
+ * A saved trip ({startAt, endAt, restWindows}) as a setup form (editing an itinerary): dates as
+ * datetime-local, the rest schedule as row edits (any stored version), checkout and must-visit ids.
+ */
+export function setupFromTrip(trip) {
+  const startAt = new Date(trip.startAt);
+  const endAt = new Date(trip.endAt);
+  const rest = trip.restWindows && typeof trip.restWindows === 'object' ? trip.restWindows : {};
+  const schedule = scheduleOf(rest, startAt, endAt);
+  const mustVisit = Array.isArray(rest.mustVisit) ? rest.mustVisit.filter((id) => typeof id === 'string') : [];
+  return {
+    startAt: toLocalInput(startAt),
+    endAt: toLocalInput(endAt),
+    checkOut: schedule.checkOut ?? DEFAULT_CHECKOUT,
+    breakEdits: editsOf(schedule.breaks),
+    mustVisit,
+    seed: 1,
+  };
+}
+
 /** Setup with one row's values stored as a user edit. */
 export const withRowEdit = (setup, row) => ({
   ...setup,
@@ -143,9 +163,17 @@ const checkoutRow = (setup) =>
     el('div', { class: 'times' }, el('label', {}, 'Giờ', el('input', { type: 'time', name: 'checkOut', value: setup.checkOut, required: true, 'aria-label': 'Giờ trả phòng' }))),
   );
 
-/** Render the setup form; onSubmit(setup) runs after validation and saving; loadPlaces feeds the ⭐ block. */
-export function renderSetup(root, { storage, onSubmit, loadPlaces = null }) {
-  let setup = loadSetup(storage);
+/**
+ * The setup form (Giờ đến / Giờ về, Lịch nghỉ, ⭐ Quán muốn đến) over an in-memory setup. onChange(setup) runs
+ * after every edit; onSubmit(setup) after validation (submitLabel names the button). Reused by the itinerary
+ * editor ("Gợi ý lại"). Returns the form element.
+ */
+export function setupForm({ initial, onChange = () => {}, onSubmit, submitLabel = 'Gợi ý lịch trình', loadPlaces = null, liveErrors = false }) {
+  let setup = initial;
+  const changed = (next) => {
+    setup = next;
+    onChange(setup);
+  };
   const error = el('p', { class: 'error', role: 'alert', hidden: true });
   const list = el('div', { class: 'break-list' });
   const schedule = el('details', { class: 'rest-schedule', open: true }, el('summary', {}, el('span', { 'aria-hidden': 'true' }, '🛏'), 'Lịch nghỉ'), list);
@@ -169,15 +197,12 @@ export function renderSetup(root, { storage, onSubmit, loadPlaces = null }) {
       ? mustVisitBlock({
         loadPlaces,
         getIds: () => setup.mustVisit,
-        onChange: (ids) => {
-          setup = { ...setup, mustVisit: ids };
-          saveSetup(storage, setup);
-        },
+        onChange: (ids) => changed({ ...setup, mustVisit: ids }),
         hoursAt: () => parseLocalInput(setup.startAt) ?? new Date(),
       })
       : []),
     error,
-    el('button', { type: 'submit', class: 'primary' }, 'Gợi ý lịch trình'),
+    el('button', { type: 'submit', class: 'primary' }, submitLabel),
   );
   drawRows();
 
@@ -193,16 +218,18 @@ export function renderSetup(root, { storage, onSubmit, loadPlaces = null }) {
     if (rowEl) {
       const field = (name) => rowEl.querySelector(`[data-field="${name}"]`);
       const row = { kind: rowEl.dataset.kind, date: rowEl.dataset.date, on: field('on').checked, start: field('start').value, end: field('end').value };
-      setup = withRowEdit(setup, row);
       rowEl.classList.toggle('off', !row.on);
       for (const input of rowEl.querySelectorAll('input[type="time"]')) input.disabled = !row.on;
+      changed(withRowEdit(setup, row));
     } else if (target.name === 'checkOut') {
-      setup = { ...setup, checkOut: target.value };
+      changed({ ...setup, checkOut: target.value });
     } else if (target.name === 'startAt' || target.name === 'endAt') {
-      setup = { ...setup, [target.name]: target.value };
+      changed({ ...setup, [target.name]: target.value });
       drawRows();
     }
-    saveSetup(storage, setup);
+    // liveErrors (itinerary editor): the setup problem shows while editing, not only on submit.
+    const problem = liveErrors ? validateSetup(setup) : null;
+    if (problem) fail(problem);
   };
   form.addEventListener('input', onEdit);
   form.addEventListener('change', onEdit);
@@ -210,13 +237,19 @@ export function renderSetup(root, { storage, onSubmit, loadPlaces = null }) {
     event.preventDefault();
     const problem = validateSetup(setup);
     if (problem) return fail(problem);
-    setup = { ...setup, seed: (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0 }; // new plans on every submit
-    saveSetup(storage, setup);
+    changed({ ...setup, seed: (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0 }); // new plans on every submit
     onSubmit(setup);
   });
+  return form;
+}
 
+/** Render the setup screen (saved in trip.setup.v1); onSubmit(setup) runs after validation and saving. */
+export function renderSetup(root, { storage, onSubmit, loadPlaces = null }) {
+  const form = setupForm({ initial: loadSetup(storage), onChange: (setup) => saveSetup(storage, setup), onSubmit, loadPlaces });
   root.append(
-    el('h2', {}, 'Thiết lập chuyến đi'),
+    el('div', { class: 'title-row' },
+      el('h2', {}, 'Thiết lập chuyến đi'),
+      el('a', { class: 'title-link', href: '#/itineraries' }, el('span', { 'aria-hidden': 'true' }, '🗂️'), 'Lịch trình đã lưu')),
     el('p', { class: 'lead' }, 'Chọn giờ đến, giờ về và lịch nghỉ — app gợi ý quán theo nhịp ăn trong ngày.'),
     form,
   );

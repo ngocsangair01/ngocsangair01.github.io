@@ -3,7 +3,11 @@ import { el } from './dom.js';
 import { dayChains, planDaySummaries, warningCounts } from './format.js';
 import { mustBadge } from './must-visit.js';
 
-function planCard(plan, rank, placesById) {
+/**
+ * One plan card. Default: a link to the plan detail. With onPick (itinerary editor "Gợi ý lại"), a card with a
+ * "Chọn lịch trình này" button instead.
+ */
+export function planCard(plan, rank, placesById, { onPick = null } = {}) {
   const chains = dayChains(plan, placesById);
   const days = planDaySummaries(plan, placesById).map(({ day, emojis, count, travelMin }, i) =>
     el(
@@ -27,10 +31,16 @@ function planCard(plan, rank, placesById) {
   const star = starText
     ? el('span', { class: `badge must${plan.mustVisit.placed < plan.mustVisit.total ? ' short' : ''}`, 'aria-label': `Đã xếp ${plan.mustVisit.placed}/${plan.mustVisit.total} quán muốn đến` }, starText)
     : null;
+  const head = el('div', { class: 'plan-head' }, el('h3', {}, `#${rank}`), star || warn || info ? el('span', { class: 'badges' }, star, warn, info) : null);
+  if (onPick) {
+    const pick = el('button', { type: 'button', class: 'pick-plan' }, 'Chọn lịch trình này');
+    pick.addEventListener('click', () => onPick(plan));
+    return el('div', { class: 'card plan-card' }, head, days, pick);
+  }
   return el(
     'a',
     { class: 'card plan-card', href: `#/plan/${encodeURIComponent(plan.id)}` },
-    el('div', { class: 'plan-head' }, el('h3', {}, `#${rank}`), star || warn || info ? el('span', { class: 'badges' }, star, warn, info) : null),
+    head,
     days,
     el('p', { class: 'see-more', 'aria-hidden': 'true' }, 'Xem chi tiết ›'),
   );

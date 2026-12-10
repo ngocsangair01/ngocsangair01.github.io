@@ -39,7 +39,7 @@ function cutByBreaks(from, to, breaks) {
 /**
  * The trip's concrete rhythm: slots (in order, with arrival windows), active breaks, checkout, day boundaries.
  * rest: any stored version (v3 schedule, v2 hotel, v1 windows, {}), read by scheduleOf.
- * @returns {{slots, breaks, checkoutAt, startAt, endAt, lastDay, leavingDay, dayIndexOf(t)}}
+ * @returns {{slots, breaks, checkoutAt, startAt, endAt, lastDay, leavingDay, dayIndexOf(t), dayStarts}}
  */
 export function buildRhythm({ startAt, endAt, rest }) {
   const schedule = scheduleOf(rest, startAt, endAt);
@@ -76,7 +76,7 @@ export function buildRhythm({ startAt, endAt, rest }) {
   }
   // The leaving day after a night ends with lunch (ăn trưa → lên tàu); a day trip keeps its evening.
   const leavingDay = lastDay >= 1 ? lastDay : null;
-  return { slots, breaks, checkoutAt, startAt, endAt, lastDay, leavingDay, dayIndexOf };
+  return { slots, breaks, checkoutAt, startAt, endAt, lastDay, leavingDay, dayIndexOf, dayStarts };
 }
 
 /** End of the active break containing t, or null (a stop never starts inside one). */
